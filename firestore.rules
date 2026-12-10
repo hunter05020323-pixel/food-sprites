@@ -1,0 +1,28 @@
+rules_version = '2';
+// 美食小精靈：同學評分
+// tiles/{格子} 文件長這樣：{ k: 剛改的店家, v: { 店家: { 使用者: 星星數 } } }
+// 規則：任何人都能讀；登入（匿名）的人每次只能改「自己對一間店」的那一票，星星只能 1–5，不能動別人的票
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function onlyMyVote(uid) {
+      let after = request.resource.data;
+      let before = resource == null ? {} : resource.data;
+      let k = after.get('k', '');
+      let av = after.get('v', {});
+      let bv = before.get('v', {});
+      let mine = av.get(k, {});
+      return after.keys().hasOnly(['k', 'v'])
+        && k is string && k.size() <= 120 && k.matches('^[a-z]+-[A-Za-z0-9_-]+$')
+        && av.diff(bv).affectedKeys().hasOnly([k])
+        && mine.diff(bv.get(k, {})).affectedKeys().hasOnly([uid])
+        && (!(uid in mine) || (mine[uid] is int && mine[uid] >= 1 && mine[uid] <= 5))
+        && mine.size() <= 1000;
+    }
+    match /tiles/{tile} {
+      allow read: if true;
+      allow create, update: if request.auth != null
+        && tile.matches('^-?[0-9]{1,4}_-?[0-9]{1,4}$')
+        && onlyMyVote(request.auth.uid);
+    }
+  }
+}

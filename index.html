@@ -265,6 +265,15 @@ a{color:inherit}
 .rate{margin-top:3px; padding:1px 3px; font-size:13px; line-height:1.25; text-align:center; white-space:nowrap;
   background:#fff; color:#2B2118; border:2px solid var(--ink); border-radius:8px}
 .rate small{display:block; font-size:10px; color:#5E5E5E}
+.rate.u{background:#FFE1EC}
+.stars{display:flex; gap:4px; justify-content:center}
+.stars button{width:52px; height:52px; padding:0; font-size:42px; line-height:1; cursor:pointer; background:none; border:0;
+  color:#E4DCCB; -webkit-text-stroke:2px #2B2118; transition:transform .1s; -webkit-tap-highlight-color:transparent}
+.stars button[aria-pressed="true"]{color:#FFD23F}
+.stars button:active{transform:scale(.88)}
+.stars button:focus-visible{outline:3px dashed var(--tomato); outline-offset:2px; border-radius:10px}
+.stars button:disabled{cursor:wait; opacity:.6}
+.rate-hint{font-size:14px; color:var(--muted)}
 .card-sprite{
   flex:none; width:58px; align-self:flex-start; display:flex; flex-direction:column; align-items:center; padding:4px 0 4px;
   background:var(--c); background:color-mix(in srgb, var(--c) 60%, #fff); border:2.5px solid var(--ink); border-radius:14px;
@@ -442,7 +451,8 @@ a{color:inherit}
         <div class="subchips" id="subChips" hidden></div>
         <div class="sortbar" id="sortBar" hidden>
           <span class="sort-label">排序</span>
-          <button class="chip" type="button" data-sort="rating" style="--c:#FFD23F">⭐ 評分高→低</button>
+          <button class="chip" type="button" data-sort="google" style="--c:#FFD23F">⭐ Google 高→低</button>
+          <button class="chip" type="button" data-sort="user" style="--c:#FF8FB1">👥 同學 高→低</button>
           <button class="chip" type="button" data-sort="dist" style="--c:#4CC9F0">📍 近→遠</button>
           <span class="gm-credit" id="sortCredit">分數：<span class="gm" translate="no">Google Maps</span></span>
         </div>
@@ -514,6 +524,18 @@ a{color:inherit}
   </div>
 </div>
 
+<div class="modal" id="rateModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="rateTitle">
+    <button class="modal-x" type="button" data-close aria-label="關閉">✕</button>
+    <h2 id="rateTitle">幫這間店打分數</h2>
+    <div class="roll-name" id="rateName"></div>
+    <div class="stars" id="rateStars" role="group" aria-label="給幾顆星">
+      <button type="button" data-stars="1" aria-label="1 顆星">★</button><button type="button" data-stars="2" aria-label="2 顆星">★</button><button type="button" data-stars="3" aria-label="3 顆星">★</button><button type="button" data-stars="4" aria-label="4 顆星">★</button><button type="button" data-stars="5" aria-label="5 顆星">★</button>
+    </div>
+    <p class="rate-hint" id="rateHint"></p>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script>
@@ -526,6 +548,10 @@ const FSQ_PROXY = '';
 // Google 評分用的金鑰（瀏覽器用的金鑰本來就看得到，安全靠 Google Cloud 裡的「網站限制」和「每日上限」）
 // 留空 = 不抓 Google 評分
 const GOOGLE_KEY = '';
+// 同學評分存在 Firebase（免費方案）。到 Firebase 主控台「專案設定 → 一般 → 你的應用程式」複製 firebaseConfig 貼在這裡
+// 這些值本來就會公開在網頁上，安全靠 Firestore 規則（firestore.rules）；留 null = 不顯示同學評分
+const FIREBASE = null;
+const FB_SDK = 'https://www.gstatic.com/firebasejs/13.5.0/';
 const PAGE = 30;
 const STARTERS = ['taiwanese', 'noodle', 'cafe'];
 const CHECKIN_RANGE = 100;   // 公尺
@@ -1122,7 +1148,7 @@ function mergeGoogle(all, gs, here, radius) {
     }
     if (best) {
       used.add(best);
-      Object.assign(best, {rating: g.rating, ratingCount: g.count, rateSrc: 'google', gUrl: g.url});
+      Object.assign(best, {gRating: g.rating, gCount: g.count, gUrl: g.url});
       continue;
     }
     const dist = distance(here, g);
@@ -1131,10 +1157,75 @@ function mergeGoogle(all, gs, here, radius) {
     if (cat !== 'vegetarian' && cat !== 'noodle' && G_TYPES[g.type]) cat = G_TYPES[g.type];
     const sub = cat === 'noodle' ? noodleKind({}, g.name) || 'other' : null;
     all.push({id: 'g/' + g.id, name: g.name, names: [g.name], lat: g.lat, lng: g.lng, dist, cat, sub,
-      price: estimatePrice(g.name, cat, ''), priceReal: false, rating: g.rating, ratingCount: g.count, rateSrc: 'google', gUrl: g.url,
+      price: estimatePrice(g.name, cat, ''), priceReal: false, gRating: g.rating, gCount: g.count, gUrl: g.url,
       hours: '', hoursIsOsm: false, open: null, addr: ''});
   }
   all.sort((a, b) => a.dist - b.dist);
+}
+
+// ---------- 同學評分（Firebase 免費方案） ----------
+// 資料：tiles/{格子} 文件裡的 v.{店家}.{使用者} = 星星數（1–5）。格子和店家資料一樣是 0.1 度見方，一次搜尋只讀幾筆
+let fbP = null, uidP = null;
+function fb() {
+  if (!fbP) {
+    fbP = Promise.all([import(FB_SDK + 'firebase-app.js'), import(FB_SDK + 'firebase-firestore-lite.js')]).then(([app, fs]) => {
+      const a = app.getApps()[0] || app.initializeApp(FIREBASE);
+      return {a, fs, db: fs.getFirestore(a)};
+    });
+    fbP.catch(() => { fbP = null; });
+  }
+  return fbP;
+}
+// 第一次評分時才匿名登入（不用帳號密碼），之後同一支手機會記得是同一個人
+function myUid() {
+  if (!uidP) {
+    uidP = Promise.all([fb(), import(FB_SDK + 'firebase-auth.js')]).then(async ([{a}, au]) => {
+      const auth = au.getAuth(a);
+      await auth.authStateReady();
+      const uid = (auth.currentUser || (await au.signInAnonymously(auth)).user).uid;
+      storageSet('foodSprites.uid', uid);
+      return uid;
+    });
+    uidP.catch(() => { uidP = null; });
+  }
+  return uidP;
+}
+const tileKey = (lat, lng) => `${Math.floor(lat * 10 + 1e-9)}_${Math.floor(lng * 10 + 1e-9)}`;
+const tileOf = p => tileKey(p.lat, p.lng);
+const voteKey = id => id.replace(/\//g, '-');
+function tilesAround({lat, lng}, radius) {
+  const dLat = (radius + 100) / 111000, dLng = dLat / Math.cos(lat * Math.PI / 180), out = new Set();
+  for (let y = lat - dLat; y < lat + dLat + .1; y += .1)
+    for (let x = lng - dLng; x < lng + dLng + .1; x += .1) out.add(tileKey(Math.min(y, lat + dLat), Math.min(x, lng + dLng)));
+  return [...out];
+}
+async function fetchRatings(keys) {
+  const {db, fs} = await fb(), out = new Map();
+  for (let i = 0; i < keys.length; i += 30) {
+    const snap = await fs.getDocs(fs.query(fs.collection(db, 'tiles'), fs.where(fs.documentId(), 'in', keys.slice(i, i + 30))));
+    snap.forEach(d => out.set(d.id, d.data().v || {}));
+  }
+  return out;
+}
+function rateOne(p, tiles) {
+  const votes = tiles.get(tileOf(p))?.[voteKey(p.id)] || {};
+  const stars = Object.values(votes).filter(n => Number.isInteger(n) && n >= 1 && n <= 5);
+  const me = storageGet('foodSprites.uid');
+  Object.assign(p, {
+    uRating: stars.length ? stars.reduce((x, y) => x + y, 0) / stars.length : null,
+    uCount: stars.length, myStars: (me && votes[me]) || 0,
+  });
+}
+const applyRatings = (all, tiles) => { for (const p of all) rateOne(p, tiles); };
+
+async function submitRating(p, stars) {
+  const [{db, fs}, uid] = await withTimeout(Promise.all([fb(), myUid()]), 15000);
+  const key = voteKey(p.id), tile = tileOf(p);
+  await withTimeout(fs.setDoc(fs.doc(db, 'tiles', tile), {k: key, v: {[key]: {[uid]: stars}}}, {merge: true}), 15000);
+  const v = state.rTiles.get(tile) || {};
+  v[key] = {...(v[key] || {}), [uid]: stars};
+  state.rTiles.set(tile, v);
+  rateOne(p, state.rTiles);
 }
 
 // ---------- 顯示用的小工具 ----------
@@ -1163,7 +1254,7 @@ function storageSet(k, v) { try { localStorage.setItem(k, v); } catch { /* 無�
 const state = {
   here: null, label: '', district: '', fetchedRadius: 0, all: [], visible: [],
   radius: 500, bMin: 0, bMax: BUDGETS.length - 1, selected: 'all', sub: 'all', shown: PAGE,
-  openOnly: false, source: 'osm', byId: new Map(), noHours: 0, sort: 'rating', gStatus: 'off',
+  openOnly: false, source: 'osm', byId: new Map(), noHours: 0, sort: '', gStatus: 'off', rStatus: 'off', rTiles: new Map(),
 };
 let lastAction = null;
 let msgTimer = null;
@@ -1327,6 +1418,7 @@ async function search(here, label, {keepCat = false} = {}) {
   const radius = state.radius;
   const districtP = reverseArea(here).catch(() => '');
   const googleP = GOOGLE_KEY ? fetchGoogle(here, radius).catch(e => { console.warn('Google 評分抓不到', e); return null; }) : null;
+  const ratingsP = FIREBASE ? withTimeout(fetchRatings(tilesAround(here, radius)), 10000).catch(e => { console.warn('同學評分讀不到', e); return null; }) : null;
   let all = null, source = 'osm';
   if (FSQ_PROXY) {
     try { all = fsqToPlaces(await fetchFsq(here, radius), here, radius); source = 'fsq'; }
@@ -1336,9 +1428,12 @@ async function search(here, label, {keepCat = false} = {}) {
   const district = await districtP;
   const gs = googleP && await googleP;
   if (gs) mergeGoogle(all, gs, here, radius);
+  const rTiles = ratingsP && await ratingsP;
+  if (rTiles) applyRatings(all, rTiles);
   Object.assign(state, {
     here, district, fetchedRadius: radius, source, all,
     gStatus: !googleP ? 'off' : gs ? 'ok' : 'fail',
+    rStatus: !ratingsP ? 'off' : rTiles ? 'ok' : 'fail', rTiles: rTiles || new Map(),
     byId: new Map(all.map(p => [p.id, p])),
     label: label || district || '你的位置',
   });
@@ -1354,7 +1449,9 @@ function renderResults() {
   $('#noticeText').innerHTML = state.source === 'fsq'
     ? '店家資料來自 Foursquare，有價位等級的店會顯示<mark>真實價位</mark>，其他仍是預估。發現資料有錯，可以按卡片上的「✏️ 回報錯誤」。'
     : '店家資料來自 OpenStreetMap，<mark>價位是依店名和料理種類預估的</mark>，營業時間也可能沒更新。'
-      + (state.gStatus === 'ok' ? '小精靈下面的 ⭐ 分數來自 Google Maps，只有附近最熱門的約 20 間有分數，其他店可以按「⭐ Google 評分」看。' : '按「⭐ Google 評分」可以看真實評價。')
+      + (state.gStatus === 'ok' ? '小精靈下面標「Google」的分數來自 Google Maps，只有附近最熱門的約 20 間有分數。' : '')
+      + (state.rStatus === 'ok' ? '標「同學」的是同學在店裡打卡後給的分數（每人每間一票）。' : '')
+      + (state.gStatus === 'ok' ? '' : '按「⭐ Google 評分」可以看 Google 上的評價。')
       + '發現錯誤可以按「✏️ 回報錯誤」幫忙修正。';
   $('#fsqCredit').hidden = state.source !== 'fsq';
 
@@ -1379,7 +1476,8 @@ function renderResults() {
   const cats = renderTiles();
   $('#summary').textContent = `共 ${n} 間・${cats} 種料理・預算 ${budgetText()}`
     + (state.openOnly ? `・只看營業中` + (state.noHours ? `（另有 ${state.noHours} 間沒有營業時間資料，先不列出）` : '') : '')
-    + (state.gStatus === 'fail' ? '・Google 評分暫時抓不到' : '');
+    + (state.gStatus === 'fail' ? '・Google 評分暫時抓不到' : '')
+    + (state.rStatus === 'fail' ? '・同學評分暫時讀不到' : '');
   const sel = $('#tiles .tile[aria-pressed="true"]');
   $('#tiles').scrollLeft = sel && state.selected !== 'all' ? sel.offsetLeft - 16 : 0;
   renderPanel();
@@ -1416,11 +1514,16 @@ const fmtCount = n => n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, '')
 const GM_CREDIT = '<div class="gm-credit">⭐ 分數：<span class="gm" translate="no">Google Maps</span></div>';
 // 小精靈＋下面的評分
 function cardSprite(p) {
-  const rate = p.rating == null ? ''
-    : `<div class="rate${p.rateSrc === 'google' ? ' g' : ''}" title="${p.rateSrc === 'google' ? 'Google Maps 評分' : 'Foursquare 評分'}">⭐${p.rating.toFixed(1)}`
-      + (p.ratingCount ? `<small>${fmtCount(p.ratingCount)} 則</small>` : '') + `</div>`;
-  return spriteSVG(CAT[p.cat], {size: 46, locked: isLocked(p.cat)}) + rate;
+  const g = p.gRating == null ? ''
+    : `<div class="rate" title="Google Maps 評分（${fmtCount(p.gCount || 0)} 則評論）">⭐${p.gRating.toFixed(1)}<small>Google</small></div>`;
+  const u = p.uRating == null ? ''
+    : `<div class="rate u" title="${p.uCount} 位同學的平均">⭐${p.uRating.toFixed(1)}<small>同學 ${p.uCount} 人</small></div>`;
+  return spriteSVG(CAT[p.cat], {size: 46, locked: isLocked(p.cat)}) + g + u;
 }
+
+// 打卡過的店才能給星星
+const canRate = p => !!FIREBASE && !!dex.visits[p.id];
+const rateBtnHTML = p => `<button class="btn small" type="button" data-rate="${esc(p.id)}">${p.myStars ? `⭐ 我給 ${p.myStars} 星` : '⭐ 給星星'}</button>`;
 
 function cardHTML(p) {
   const c = CAT[p.cat];
@@ -1437,6 +1540,7 @@ function cardHTML(p) {
     + (p.hours ? `<div class="card-hours">🕒 ${esc(p.hoursIsOsm ? fmtHours(p.hours) : p.hours)}</div>` : '')
     + `<div class="card-actions">`
     + `<button class="btn small pink" type="button" data-checkin="${id}">${visitedToday(p.id) ? '✅ 今天打過卡' : '📍 打卡'}</button>`
+    + (canRate(p) ? rateBtnHTML(p) : '')
     + `<a class="btn small" href="${esc(p.gUrl && p.gUrl.startsWith('https://') ? p.gUrl : gSearchUrl(p))}" target="_blank" rel="noopener">⭐ Google 評分</a>`
     + `<a class="btn small blue" href="${esc(gDirUrl(p))}" target="_blank" rel="noopener">🧭 帶我去</a>`
     + `<a class="report" href="${esc(reportUrl(p))}" target="_blank" rel="noopener">✏️ 回報錯誤</a>`
@@ -1446,18 +1550,30 @@ function cardHTML(p) {
 // 目前選的小精靈的店；有子分類（例如麵食裡的牛肉麵）時再篩一次
 const catItems = () => state.selected === 'all' ? state.visible : state.visible.filter(p => p.cat === state.selected);
 const subItems = () => SUBS[state.selected] && state.sub !== 'all' ? catItems().filter(p => p.sub === state.sub) : catItems();
-// 有評分時預設「評分高→低」：有分數的排前面（同分看評論數），沒分數的照距離排在後面
-const hasRatings = () => state.visible.some(p => p.rating != null);
-const sortMode = () => state.sort === 'rating' && hasRatings() ? 'rating' : 'dist';
-const byRating = (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || (b.ratingCount || 0) - (a.ratingCount || 0) || a.dist - b.dist;
-const panelItems = () => sortMode() === 'rating' ? [...subItems()].sort(byRating) : subItems();
+// 有評分時預設照評分高→低（Google 優先，沒有就用同學評分）：有分數的排前面（同分看人數），沒分數的照距離排在後面
+const hasG = () => state.visible.some(p => p.gRating != null);
+const hasU = () => state.visible.some(p => p.uRating != null);
+function sortMode() {
+  const ok = {google: hasG(), user: hasU(), dist: true};
+  if (state.sort && ok[state.sort]) return state.sort;
+  return ok.google ? 'google' : ok.user ? 'user' : 'dist';
+}
+const byScore = (r, n) => (a, b) => (b[r] ?? -1) - (a[r] ?? -1) || (b[n] || 0) - (a[n] || 0) || a.dist - b.dist;
+const panelItems = () => {
+  const m = sortMode();
+  return m === 'dist' ? subItems() : [...subItems()].sort(m === 'google' ? byScore('gRating', 'gCount') : byScore('uRating', 'uCount'));
+};
 
 function renderSortBar() {
-  const bar = $('#sortBar');
-  bar.hidden = !hasRatings();
+  const g = hasG(), u = hasU(), bar = $('#sortBar');
+  bar.hidden = !g && !u;
   if (bar.hidden) return;
-  for (const b of bar.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(b.dataset.sort === sortMode()));
-  $('#sortCredit').hidden = !state.visible.some(p => p.rateSrc === 'google');
+  const m = sortMode();
+  for (const b of bar.querySelectorAll('[data-sort]')) {
+    b.hidden = (b.dataset.sort === 'google' && !g) || (b.dataset.sort === 'user' && !u);
+    b.setAttribute('aria-pressed', String(b.dataset.sort === m));
+  }
+  $('#sortCredit').hidden = !g;
 }
 
 function renderSubChips() {
@@ -1496,7 +1612,7 @@ function renderPanelHead(cat, count) {
   const label = sel === 'all' ? '全部美食' : subName ? `${cat.name}・${subName}` : cat.name;
   $('#panelTitle').innerHTML = `${esc(locked ? '？？？' : cat.who)}・${esc(label)}<span class="count">${count} 間</span>`;
   $('#panelLine').textContent = sel === 'all'
-    ? `${sortMode() === 'rating' ? '評分高的排前面囉！' : '由近到遠排好囉！'}點上面的小精靈可以只看那種料理～`
+    ? `${sortMode() === 'dist' ? '由近到遠排好囉！' : '評分高的排前面囉！'}點上面的小精靈可以只看那種料理～`
     : locked ? `到任何一間${cat.name}打卡，就能認識這隻小精靈！`
     : SUBS[sel] && !subName ? `${cat.line} 下面可以再挑想吃哪一種！` : cat.line;
   $('#shakeHint').textContent = sel === 'all' ? '會從全部店家裡抽一間，手機用力搖也可以' : `會從「${label}」裡抽一間，手機用力搖也可以`;
@@ -1553,13 +1669,19 @@ function recordVisit(p) {
   saveDex();
   const c = CAT[key];
   if (got.length) showUnlock(c, got);
-  else toast(e.shiny ? `打卡成功！${c.who} 已經陪你吃了 ${e.n} 次 💛` : `打卡成功！再 ${SHINY_AT - e.n} 次 ${c.who} 就會變閃亮 ✨`);
+  else {
+    toast(e.shiny ? `打卡成功！${c.who} 已經陪你吃了 ${e.n} 次 💛` : `打卡成功！再 ${SHINY_AT - e.n} 次 ${c.who} 就會變閃亮 ✨`);
+    if (FIREBASE) openRate(p, true);           // 順便問要給幾顆星
+  }
   if (onResults()) {
     renderTiles();
     const sel = state.selected;
     renderPanelHead(sel === 'all' ? GUIDE : CAT[sel], panelItems().length);
   }
-  for (const b of document.querySelectorAll(`[data-checkin="${CSS.escape(p.id)}"]`)) b.textContent = '✅ 今天打過卡';
+  for (const b of document.querySelectorAll(`[data-checkin="${CSS.escape(p.id)}"]`)) {
+    b.textContent = '✅ 今天打過卡';
+    if (canRate(p) && !b.parentElement.querySelector('[data-rate]')) b.insertAdjacentHTML('afterend', rateBtnHTML(p));
+  }
   for (const card of document.querySelectorAll('.card')) {
     const b = card.querySelector('[data-checkin]');
     const q = b && state.byId.get(b.dataset.checkin);
@@ -1599,6 +1721,44 @@ function showUnlock(c, got) {
   $('#unlockTags').innerHTML = got.map(g => `<span>${g === 'base' ? '📖 圖鑑 +1' : g === 'shiny' ? '✨ 閃亮造型' : '🌙 夜貓造型'}</span>`).join('');
   buzz([60, 40, 120]);
   openModal('#unlockModal');
+}
+
+// ---------- 給星星（同學評分） ----------
+let ratingPlace = null;
+function paintStars(n) {
+  for (const b of document.querySelectorAll('#rateStars [data-stars]')) b.setAttribute('aria-pressed', String(+b.dataset.stars <= n));
+}
+function openRate(p, justCheckedIn = false) {
+  ratingPlace = p;
+  $('#rateTitle').textContent = justCheckedIn ? '打卡成功！好吃嗎？' : '幫這間店打分數';
+  $('#rateName').textContent = p.name;
+  paintStars(p.myStars || 0);
+  for (const b of document.querySelectorAll('#rateStars button')) b.disabled = false;
+  $('#rateHint').textContent = p.myStars ? `你之前給了 ${p.myStars} 顆星，點星星可以改` : '點星星就會送出，之後還可以改';
+  openModal('#rateModal');
+}
+async function sendRating(n) {
+  const p = ratingPlace;
+  if (!p) return;
+  const btns = document.querySelectorAll('#rateStars button');
+  for (const b of btns) b.disabled = true;
+  paintStars(n);
+  $('#rateHint').textContent = '送出中…';
+  try {
+    await submitRating(p, n);
+    closeModal($('#rateModal'));
+    toast(`謝謝！你給了 ${n} 顆星 ⭐`);
+    for (const b of document.querySelectorAll(`[data-rate="${CSS.escape(p.id)}"]`)) {
+      b.textContent = `⭐ 我給 ${n} 星`;
+      b.closest('.card').querySelector('.card-sprite').innerHTML = cardSprite(p);
+    }
+    if (onResults()) renderSortBar();
+  } catch (e) {
+    console.error(e);
+    for (const b of btns) b.disabled = false;
+    paintStars(p.myStars || 0);
+    $('#rateHint').textContent = '送不出去，等一下再試一次 🙏';
+  }
 }
 
 // ---------- 彈窗與提示 ----------
@@ -1668,7 +1828,7 @@ function reveal(p) {
   const c = CAT[p.cat];
   $('#pickTitle').textContent = '就決定是這間！';
   $('#pickBody').innerHTML = `<div class="burst pop" style="--c:${c.color};margin:0 auto 12px">${spriteSVG(c, {size: 78, anim: true, locked: isLocked(p.cat)})}</div>` + cardHTML(p)
-    + (p.rateSrc === 'google' ? GM_CREDIT : '');
+    + (p.gRating != null ? GM_CREDIT : '');
   $('#pickActions').hidden = false;
   buzz([40, 30, 80]);
 }
@@ -1772,6 +1932,15 @@ $('#dexBack').addEventListener('click', () => {
 });
 $('#unlockToDex').addEventListener('click', () => { closeModal($('#unlockModal')); $('#pickModal').hidden = true; openDex(); });
 $('#noticeX').addEventListener('click', () => { $('#notice').hidden = true; storageSet('foodSprites.noticeClosed4', '1'); });
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-rate]');
+  const p = b && state.byId.get(b.dataset.rate);
+  if (p) openRate(p);
+});
+$('#rateStars').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-stars]');
+  if (b && !b.disabled) sendRating(+b.dataset.stars);
+});
 $('#sortBar').addEventListener('click', ev => {
   const b = ev.target.closest('[data-sort]');
   if (!b) return;
