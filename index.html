@@ -160,6 +160,9 @@ a{color:inherit}
 .dots i:nth-child(4){background:var(--mint); animation-delay:.3s}
 .dots i:nth-child(5){background:var(--sky); animation-delay:.4s}
 .err-actions{display:flex; flex-wrap:wrap; gap:12px; justify-content:center}
+.steps{margin:8px 0 2px; padding-left:22px; text-align:left; font-size:15px; max-width:340px}
+.steps li + li{margin-top:5px}
+.err-code{margin-top:6px; font-size:12px; color:var(--muted)}
 
 /* ---------- speech bubble ---------- */
 .bubble{
@@ -754,15 +757,24 @@ async function fetchWithTimeout(url, opts = {}, ms = 25000) {
   finally { clearTimeout(timer); }
 }
 
-function getPosition(fresh = false) {
+function locateOnce(opts, ms) {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) return reject({code: 'unsupported'});
+    const guard = setTimeout(() => reject({code: 3, hung: true}), ms + 5000);   // 有些 App 內建瀏覽器完全不回應，自己計時
     navigator.geolocation.getCurrentPosition(
-      p => resolve({lat: p.coords.latitude, lng: p.coords.longitude}),
-      e => reject({code: e.code}),
-      {enableHighAccuracy: true, timeout: 15000, maximumAge: fresh ? 0 : 60000}
+      p => { clearTimeout(guard); resolve({lat: p.coords.latitude, lng: p.coords.longitude}); },
+      e => { clearTimeout(guard); reject({code: e.code}); },
+      {...opts, timeout: ms}
     );
   });
+}
+async function getPosition(fresh = false) {
+  if (!('geolocation' in navigator)) throw {code: 'unsupported'};
+  try { return await locateOnce({enableHighAccuracy: true, maximumAge: fresh ? 0 : 60000}, 12000); }
+  catch (e) {
+    if (e.code === 1 || e.hung) throw e;
+    // 室內收不到 GPS 時，改用 Wi-Fi／基地台的大概位置再試一次
+    return locateOnce({enableHighAccuracy: false, maximumAge: fresh ? 0 : 300000}, 15000);
+  }
 }
 
 async function geocode(q) {
@@ -1124,12 +1136,35 @@ async function run(action, firstMsg) {
 }
 
 // LINE、IG、FB 裡面直接打開的網頁常常不能定位
-const IN_APP = /\bLine\/|Instagram|FBAN|FBAV|Messenger/i.test(navigator.userAgent);
+const UA = navigator.userAgent;
+const IN_APP = /\bLine\/|Instagram|FBAN|FBAV|Messenger/i.test(UA);
+const IS_IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+const IOS_APP = /CriOS/.test(UA) ? 'Chrome' : /FxiOS/.test(UA) ? 'Firefox' : /EdgiOS/.test(UA) ? 'Edge' : /GSA\//.test(UA) ? 'Google' : 'Safari';
+
+// iPhone 的定位是在「設定」裡開，網頁自己沒辦法跳出來問
+function iosHelp(code) {
+  const steps = [
+    '打開 iPhone 的「設定」→「隱私權與安全性」→「定位服務」，確認最上面是開的',
+    `同一頁往下找「${IOS_APP === 'Safari' ? 'Safari 網站' : IOS_APP}」，改成「使用App期間」`,
+  ];
+  if (IOS_APP === 'Safari') steps.push('還是不行的話：點網址列旁的「aA」或選單 →「網站設定」→「位置」改成「允許」');
+  steps.push('回到這裡按「重新整理」，跳出詢問時按「允許」');
+  return `${code === 1 ? '你的 iPhone 擋住了定位 🙈' : '抓不到你的位置…'}<br>照下面設定一次就好：`
+    + `<ol class="steps">${steps.map(s => `<li>${s}</li>`).join('')}</ol>`
+    + (code === 1 ? '' : '<div class="err-code">如果你在室內，也可以走到窗邊再試試。</div>');
+}
 
 function errorHTML(e) {
   const code = e && e.code;
+  const tag = [1, 2, 3].includes(code) ? `<div class="err-code">錯誤代碼：${code}${IS_IOS ? `・iPhone ${IN_APP ? 'App 內建瀏覽器' : IOS_APP}` : ''}</div>` : '';
+  return errorText(e) + tag;
+}
+
+function errorText(e) {
+  const code = e && e.code;
   if (IN_APP && [1, 2, 3, 'unsupported'].includes(code))
     return '在 LINE、IG 裡面打開常常不能定位 🙈<br>請從選單選「用瀏覽器開啟」<br>（Safari 或 Chrome），或改用輸入地點。';
+  if (IS_IOS && window.isSecureContext && (code === 1 || code === 2)) return iosHelp(code);
   if (code === 1) return window.isSecureContext
     ? '定位權限被拒絕了 🙈<br>請到瀏覽器設定允許這個網頁使用「位置」，<br>或改用輸入地點。'
     : '這個網頁要用 https:// 開啟才能定位喔。<br>可以先改用輸入地點。';
@@ -1144,6 +1179,10 @@ function errorHTML(e) {
 function showError(e) {
   $('#errorSprite').innerHTML = spriteSVG(GUIDE, {size: 96, mood: 'sad'});
   $('#errorMsg').innerHTML = errorHTML(e);
+  // 定位被擋的話，改完設定要重新整理網頁才會再問一次
+  const reload = !!(e && e.code === 1 && !IN_APP);
+  $('#retryBtn').dataset.reload = reload ? '1' : '';
+  $('#retryBtn').textContent = reload ? '🔄 改好了，重新整理' : '🔄 再試一次';
   show('error');
 }
 
@@ -1538,7 +1577,10 @@ $('#dexBack').addEventListener('click', () => {
 $('#unlockToDex').addEventListener('click', () => { closeModal($('#unlockModal')); $('#pickModal').hidden = true; openDex(); });
 $('#noticeX').addEventListener('click', () => { $('#notice').hidden = true; storageSet('foodSprites.noticeClosed3', '1'); });
 $('#againBtn').addEventListener('click', () => lastAction && run(lastAction));
-$('#retryBtn').addEventListener('click', () => lastAction && run(lastAction));
+$('#retryBtn').addEventListener('click', () => {
+  if ($('#retryBtn').dataset.reload) location.reload();
+  else if (lastAction) run(lastAction);
+});
 const goHome = () => { show('home'); $('#placeInput').focus(); };
 $('#homeBtn').addEventListener('click', () => show('home'));
 $('#errHomeBtn').addEventListener('click', goHome);
