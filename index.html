@@ -243,6 +243,11 @@ a{color:inherit}
 }
 .burst .sprite{position:relative; margin-top:-8px}
 .list{display:grid; gap:14px}
+.subchips{display:flex; gap:8px; overflow-x:auto; margin:-6px -16px 14px; padding:4px 16px 8px; scrollbar-width:none; -webkit-overflow-scrolling:touch}
+.subchips[hidden]{display:none}
+.subchips::-webkit-scrollbar{display:none}
+.subchips .chip{flex:none; padding:6px 12px; white-space:nowrap}
+.subchips .chip b{font-weight:400; margin-left:5px; padding:0 6px; font-size:12px; border-radius:999px; background:var(--tomato); color:#fff}
 .card{
   display:flex; gap:12px; padding:12px;
   background:var(--card); background:color-mix(in srgb, var(--c) var(--tint), var(--card));
@@ -422,6 +427,7 @@ a{color:inherit}
             <div class="bubble-line" id="panelLine"></div>
           </div>
         </div>
+        <div class="subchips" id="subChips" hidden></div>
         <div class="list" id="list"></div>
         <div class="more"><button id="moreBtn" class="btn plain" type="button" hidden></button></div>
       </div>
@@ -584,8 +590,29 @@ const NAME_RULES = [
 ];
 const CLOSED_RE = /停業|歇業|已歇|已關|永久關閉|整修/;
 
+// 麵食的子分類（由上往下，先符合的算數）。店名寫明是哪種麵的，不管原本像日式或西式，都歸到麵食
+const NOODLE_KINDS = [
+  {key:'beef',  name:'牛肉麵',   re:/牛肉麵|牛肉面|牛肉麺|beef ?noodle/i, cuisine:['beef_noodle', 'beef_noodles', 'beef_noodle_soup']},
+  {key:'ramen', name:'拉麵',     re:/拉麵|拉面|らーめん|ラーメン|ramen|沾麵|つけ麺|一蘭|一風堂|ichiran|ippudo/i, cuisine:['ramen']},
+  {key:'pasta', name:'義大利麵', re:/義大利麵|意大利麵|義麵|pasta|spaghetti/i, cuisine:['pasta']},
+  {key:'misua', name:'麵線',     re:/麵線|面線/},
+  {key:'yi',    name:'鍋燒意麵', re:/鍋燒|意麵|意面/},
+  {key:'rice',  name:'米粉粄條', re:/米粉|粄條|粿仔條|米苔目|冬粉/},
+  {key:'cold',  name:'涼麵',     re:/涼麵/},
+  {key:'udon',  name:'烏龍蕎麥', re:/烏龍麵|うどん|udon|蕎麥|蕎麦|そば|soba/i, cuisine:['udon', 'soba']},
+];
+const SUBS = {noodle: [...NOODLE_KINDS, {key:'other', name:'其他麵'}]};
+const SUB_NAME = Object.fromEntries(Object.entries(SUBS).map(([cat, list]) => [cat, Object.fromEntries(list.map(s => [s.key, s.name]))]));
+
+function noodleKind(t, text) {
+  const first = (t.cuisine || '').toLowerCase().split(/[;,]/)[0].trim().replace(/\s+/g, '_');
+  const k = NOODLE_KINDS.find(k => k.re.test(text) || k.cuisine?.includes(first));
+  return k ? k.key : null;
+}
+
 function classify(t, text) {
   if (t['diet:vegan'] === 'only' || t['diet:vegetarian'] === 'only' || NAME_RULES[0][1].test(text)) return 'vegetarian';
+  if (noodleKind(t, text)) return 'noodle';
   for (const raw of (t.cuisine || '').toLowerCase().split(/[;,]/)) {
     const key = CUISINE_MAP[raw.trim().replace(/\s+/g, '_')];
     if (key) return key;
@@ -890,12 +917,14 @@ function fsqToPlaces(list, here, radius) {
     if (dist > radius + 50) continue;
     const catText = (f.categories || []).join(' ');
     let cat = null;
-    for (const [key, re] of FSQ_RULES) if (re.test(catText)) { cat = key; break; }
+    if (!NAME_RULES[0][1].test(f.name + ' ' + catText) && noodleKind({}, f.name + ' ' + catText)) cat = 'noodle';
+    if (!cat) for (const [key, re] of FSQ_RULES) if (re.test(catText)) { cat = key; break; }
     if (!cat) cat = classify({}, f.name);
+    const sub = cat === 'noodle' ? noodleKind({}, f.name + ' ' + catText) || 'other' : null;
     const brand = BRAND_PRICE.find(([re]) => re.test(f.name));
     const price = brand ? [brand[1], brand[2]] : PRICE_TIER[f.price] || estimatePrice(f.name, cat, '');
     out.push({
-      id: 'fsq/' + f.id, name: f.name, lat: f.lat, lng: f.lng, dist, cat, price,
+      id: 'fsq/' + f.id, name: f.name, lat: f.lat, lng: f.lng, dist, cat, sub, price,
       priceReal: !!PRICE_TIER[f.price] && !brand, rating: Number.isFinite(f.rating) ? f.rating : null,
       hours: f.hours || '', hoursIsOsm: false, open: typeof f.openNow === 'boolean' ? f.openNow : null, addr: f.address || '',
     });
@@ -985,8 +1014,9 @@ function toPlaces(elements, here, radius) {
     if (dist > radius + 50) continue;
     const text = [name, t['name:zh'], t['name:en'], t.brand, t['brand:en']].filter(Boolean).join(' ');
     const cat = classify(t, text);
+    const sub = cat === 'noodle' ? noodleKind(t, text) || 'other' : null;
     const hours = t.opening_hours || '';
-    list.push({id: `${el.type}/${el.id}`, name, lat, lng, dist, cat, price: estimatePrice(text, cat, t.amenity),
+    list.push({id: `${el.type}/${el.id}`, name, lat, lng, dist, cat, sub, price: estimatePrice(text, cat, t.amenity),
       priceReal: false, rating: null, hours, hoursIsOsm: true, open: isOpenNow(hours), addr: buildAddr(t)});
   }
   list.sort((a, b) => a.dist - b.dist);
@@ -1026,7 +1056,7 @@ function storageSet(k, v) { try { localStorage.setItem(k, v); } catch { /* 無�
 // ---------- 狀態與篩選 ----------
 const state = {
   here: null, label: '', district: '', fetchedRadius: 0, all: [], visible: [],
-  radius: 500, bMin: 0, bMax: BUDGETS.length - 1, selected: 'all', shown: PAGE,
+  radius: 500, bMin: 0, bMax: BUDGETS.length - 1, selected: 'all', sub: 'all', shown: PAGE,
   openOnly: false, source: 'osm', byId: new Map(), noHours: 0,
 };
 let lastAction = null;
@@ -1090,6 +1120,7 @@ function applyFilters() {
   state.visible = state.openOnly ? base.filter(p => p.open === true) : base;
   state.shown = PAGE;
   if (state.selected !== 'all' && !state.visible.some(p => p.cat === state.selected)) state.selected = 'all';
+  if (!catItems().some(p => p.sub === state.sub)) state.sub = 'all';
   renderResults();
 }
 
@@ -1201,7 +1232,7 @@ async function search(here, label, {keepCat = false} = {}) {
     byId: new Map(all.map(p => [p.id, p])),
     label: label || district || '你的位置',
   });
-  if (!keepCat) state.selected = 'all';
+  if (!keepCat) { state.selected = 'all'; state.sub = 'all'; }
   show('results');
   applyFilters();
 }
@@ -1275,7 +1306,7 @@ function cardHTML(p) {
     + `<div class="card-sprite">${spriteSVG(c, {size: 46, locked: isLocked(p.cat)})}</div>`
     + `<div class="card-body">`
     + `<h3 class="card-name">${esc(p.name)}</h3>`
-    + `<div class="card-meta"><span class="tag">${c.name}</span><span class="pill">📍 ${fmtDist(p.dist)}</span>`
+    + `<div class="card-meta"><span class="tag">${c.name}${p.sub && p.sub !== 'other' ? `・${SUB_NAME[p.cat][p.sub]}` : ''}</span><span class="pill">📍 ${fmtDist(p.dist)}</span>`
     + `<span class="pill">${travelText(p.dist)}</span>`
     + `<span class="pill price">${p.priceReal ? `💰 約 $${p.price[0]}–${p.price[1]}` : fmtPrice(p.price)}</span>`
     + openPill(p)
@@ -1290,12 +1321,29 @@ function cardHTML(p) {
     + `</div></div></article>`;
 }
 
+// 目前選的小精靈的店；有子分類（例如麵食裡的牛肉麵）時再篩一次
+const catItems = () => state.selected === 'all' ? state.visible : state.visible.filter(p => p.cat === state.selected);
+const panelItems = () => SUBS[state.selected] && state.sub !== 'all' ? catItems().filter(p => p.sub === state.sub) : catItems();
+
+function renderSubChips() {
+  const list = SUBS[state.selected], box = $('#subChips');
+  box.hidden = !list;
+  if (!list) return;
+  const all = catItems(), counts = {};
+  for (const p of all) counts[p.sub] = (counts[p.sub] || 0) + 1;
+  const subs = list.filter(s => counts[s.key])
+    .sort((a, b) => (a.key === 'other') - (b.key === 'other') || counts[b.key] - counts[a.key]);
+  box.innerHTML = [{key: 'all', name: '全部'}, ...subs].map(s =>
+    `<button class="chip" type="button" data-sub="${s.key}" aria-pressed="${state.sub === s.key}">${s.name}<b>${s.key === 'all' ? all.length : counts[s.key]}</b></button>`).join('');
+}
+
 function renderPanel() {
   const sel = state.selected;
   const cat = sel === 'all' ? GUIDE : CAT[sel];
-  const items = sel === 'all' ? state.visible : state.visible.filter(p => p.cat === sel);
+  const items = panelItems();
 
   renderPanelHead(cat, items.length);
+  renderSubChips();
 
   $('#list').innerHTML = items.slice(0, state.shown).map(cardHTML).join('');
   const left = items.length - state.shown;
@@ -1308,11 +1356,14 @@ function renderPanelHead(cat, count) {
   const sel = state.selected, locked = sel !== 'all' && isLocked(sel);
   $('#panel').style.setProperty('--c', cat.color);
   $('#panelSprite').innerHTML = spriteSVG(cat, {size: 78, anim: true, locked});
-  $('#panelTitle').innerHTML = `${esc(locked ? '？？？' : cat.who)}・${esc(sel === 'all' ? '全部美食' : cat.name)}<span class="count">${count} 間</span>`;
+  const subName = SUBS[sel] && state.sub !== 'all' ? SUB_NAME[sel][state.sub] : '';
+  const label = sel === 'all' ? '全部美食' : subName ? `${cat.name}・${subName}` : cat.name;
+  $('#panelTitle').innerHTML = `${esc(locked ? '？？？' : cat.who)}・${esc(label)}<span class="count">${count} 間</span>`;
   $('#panelLine').textContent = sel === 'all'
     ? '由近到遠排好囉！點上面的小精靈可以只看那種料理～'
-    : locked ? `到任何一間${cat.name}打卡，就能認識這隻小精靈！` : cat.line;
-  $('#shakeHint').textContent = sel === 'all' ? '會從全部店家裡抽一間，手機用力搖也可以' : `會從「${cat.name}」裡抽一間，手機用力搖也可以`;
+    : locked ? `到任何一間${cat.name}打卡，就能認識這隻小精靈！`
+    : SUBS[sel] && !subName ? `${cat.line} 下面可以再挑想吃哪一種！` : cat.line;
+  $('#shakeHint').textContent = sel === 'all' ? '會從全部店家裡抽一間，手機用力搖也可以' : `會從「${label}」裡抽一間，手機用力搖也可以`;
 }
 
 // ---------- 小精靈圖鑑 ----------
@@ -1370,7 +1421,7 @@ function recordVisit(p) {
   if (onResults()) {
     renderTiles();
     const sel = state.selected;
-    renderPanelHead(sel === 'all' ? GUIDE : CAT[sel], (sel === 'all' ? state.visible : state.visible.filter(x => x.cat === sel)).length);
+    renderPanelHead(sel === 'all' ? GUIDE : CAT[sel], panelItems().length);
   }
   for (const b of document.querySelectorAll(`[data-checkin="${CSS.escape(p.id)}"]`)) b.textContent = '✅ 今天打過卡';
   for (const card of document.querySelectorAll('.card')) {
@@ -1447,7 +1498,7 @@ document.addEventListener('keydown', ev => {
 // ---------- 搖一搖抽餐廳 ----------
 let rolling = false;
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const currentPool = () => state.selected === 'all' ? state.visible : state.visible.filter(p => p.cat === state.selected);
+const currentPool = panelItems;
 
 function rollFace(p) {
   const c = CAT[p.cat];
@@ -1550,6 +1601,7 @@ $('#tiles').addEventListener('click', ev => {
   if (!tile) return;
   const key = tile.dataset.key;
   state.selected = state.selected === key && key !== 'all' ? 'all' : key;
+  state.sub = 'all';
   state.shown = PAGE;
   for (const t of document.querySelectorAll('.tile')) t.setAttribute('aria-pressed', String(t.dataset.key === state.selected));
   renderPanel();
@@ -1557,6 +1609,13 @@ $('#tiles').addEventListener('click', ev => {
 });
 
 $('#moreBtn').addEventListener('click', () => { state.shown += PAGE; renderPanel(); });
+$('#subChips').addEventListener('click', ev => {
+  const chip = ev.target.closest('.chip');
+  if (!chip) return;
+  state.sub = chip.dataset.sub;
+  state.shown = PAGE;
+  renderPanel();
+});
 $('#openChip').addEventListener('click', () => {
   state.openOnly = !state.openOnly;
   syncFilterUI(); saveFilters();
