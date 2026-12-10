@@ -253,8 +253,20 @@ a{color:inherit}
   background:var(--card); background:color-mix(in srgb, var(--c) var(--tint), var(--card));
   border:3px solid var(--ink); border-radius:18px; box-shadow:4px 4px 0 var(--ink);
 }
+.sortbar{display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; margin:-4px 0 14px; font-size:14px}
+.sortbar[hidden]{display:none}
+.sortbar .chip{padding:4px 10px; font-size:13px}
+.sort-label{color:var(--muted)}
+.gm-credit{font-size:12px; color:var(--muted); white-space:nowrap}
+.sortbar .gm-credit{margin-left:auto}
+.gm-credit[hidden]{display:none}
+.modal-card .gm-credit{align-self:flex-end}
+.gm{font-family:Roboto,Arial,sans-serif; font-size:12px; color:#5E5E5E; background:#fff; padding:1px 6px; border-radius:4px; white-space:nowrap}
+.rate{margin-top:3px; padding:1px 3px; font-size:13px; line-height:1.25; text-align:center; white-space:nowrap;
+  background:#fff; color:#2B2118; border:2px solid var(--ink); border-radius:8px}
+.rate small{display:block; font-size:10px; color:#5E5E5E}
 .card-sprite{
-  flex:none; width:58px; align-self:flex-start; display:flex; justify-content:center; padding:4px 0 2px;
+  flex:none; width:58px; align-self:flex-start; display:flex; flex-direction:column; align-items:center; padding:4px 0 4px;
   background:var(--c); background:color-mix(in srgb, var(--c) 60%, #fff); border:2.5px solid var(--ink); border-radius:14px;
 }
 .card-body{flex:1; min-width:0}
@@ -428,6 +440,12 @@ a{color:inherit}
           </div>
         </div>
         <div class="subchips" id="subChips" hidden></div>
+        <div class="sortbar" id="sortBar" hidden>
+          <span class="sort-label">排序</span>
+          <button class="chip" type="button" data-sort="rating" style="--c:#FFD23F">⭐ 評分高→低</button>
+          <button class="chip" type="button" data-sort="dist" style="--c:#4CC9F0">📍 近→遠</button>
+          <span class="gm-credit" id="sortCredit">分數：<span class="gm" translate="no">Google Maps</span></span>
+        </div>
         <div class="list" id="list"></div>
         <div class="more"><button id="moreBtn" class="btn plain" type="button" hidden></button></div>
       </div>
@@ -505,6 +523,9 @@ a{color:inherit}
 // 有架 Foursquare 轉送服務（Cloudflare Worker）就把網址貼在這裡，例如 'https://food-sprites.xxx.workers.dev'
 // 留空 = 只用 OpenStreetMap
 const FSQ_PROXY = '';
+// Google 評分用的金鑰（瀏覽器用的金鑰本來就看得到，安全靠 Google Cloud 裡的「網站限制」和「每日上限」）
+// 留空 = 不抓 Google 評分
+const GOOGLE_KEY = '';
 const PAGE = 30;
 const STARTERS = ['taiwanese', 'noodle', 'cafe'];
 const CHECKIN_RANGE = 100;   // 公尺
@@ -925,7 +946,7 @@ function fsqToPlaces(list, here, radius) {
     const price = brand ? [brand[1], brand[2]] : PRICE_TIER[f.price] || estimatePrice(f.name, cat, '');
     out.push({
       id: 'fsq/' + f.id, name: f.name, lat: f.lat, lng: f.lng, dist, cat, sub, price,
-      priceReal: !!PRICE_TIER[f.price] && !brand, rating: Number.isFinite(f.rating) ? f.rating : null,
+      priceReal: !!PRICE_TIER[f.price] && !brand, rating: Number.isFinite(f.rating) ? f.rating / 2 : null, rateSrc: 'fsq',
       hours: f.hours || '', hoursIsOsm: false, open: typeof f.openNow === 'boolean' ? f.openNow : null, addr: f.address || '',
     });
   }
@@ -1012,11 +1033,12 @@ function toPlaces(elements, here, radius) {
     if (lat == null || lng == null) continue;
     const dist = distance(here, {lat, lng});
     if (dist > radius + 50) continue;
-    const text = [name, t['name:zh'], t['name:en'], t.brand, t['brand:en']].filter(Boolean).join(' ');
+    const names = [name, t['name:zh'], t['name:en'], t.brand, t['brand:en']].filter(Boolean);
+    const text = names.join(' ');
     const cat = classify(t, text);
     const sub = cat === 'noodle' ? noodleKind(t, text) || 'other' : null;
     const hours = t.opening_hours || '';
-    list.push({id: `${el.type}/${el.id}`, name, lat, lng, dist, cat, sub, price: estimatePrice(text, cat, t.amenity),
+    list.push({id: `${el.type}/${el.id}`, name, names, lat, lng, dist, cat, sub, price: estimatePrice(text, cat, t.amenity),
       priceReal: false, rating: null, hours, hoursIsOsm: true, open: isOpenNow(hours), addr: buildAddr(t)});
   }
   list.sort((a, b) => a.dist - b.dist);
@@ -1029,6 +1051,90 @@ function toPlaces(elements, here, radius) {
     out.push(p);
   }
   return out;
+}
+
+// ---------- Google 評分（Maps JavaScript API 的 Places） ----------
+// 每次搜尋只問一次：附近最熱門的 20 間。評分不能存起來，每次都重新抓
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+let googleP = null;
+function loadGoogle() {
+  if (!googleP) {
+    googleP = new Promise((resolve, reject) => {
+      window.__gmReady = resolve;
+      window.gm_authFailure = () => console.warn('Google 拒絕了金鑰：檢查網站限制、帳單、Places API (New) 有沒有啟用');
+      const s = document.createElement('script');
+      s.src = 'https://maps.googleapis.com/maps/api/js?' + new URLSearchParams({key: GOOGLE_KEY, v: 'weekly', loading: 'async', language: 'zh-TW', region: 'TW', callback: '__gmReady'});
+      s.async = true;
+      s.onerror = () => reject(new Error('Google Maps 載入失敗'));
+      document.head.append(s);
+    }).then(() => google.maps.importLibrary('places'));
+    googleP.catch(() => { googleP = null; });
+  }
+  return googleP;
+}
+async function fetchGoogle({lat, lng}, radius) {
+  const {Place, SearchNearbyRankPreference} = await withTimeout(loadGoogle(), 15000);
+  const {places} = await withTimeout(Place.searchNearby({
+    fields: ['id', 'displayName', 'location', 'primaryType', 'rating', 'userRatingCount', 'googleMapsURI'],
+    locationRestriction: {center: {lat, lng}, radius: Math.min(radius, 50000)},
+    includedTypes: ['restaurant', 'cafe', 'bakery', 'meal_takeaway'],
+    maxResultCount: 20,
+    rankPreference: SearchNearbyRankPreference.POPULARITY,
+    language: 'zh-TW', region: 'tw',
+  }), 15000);
+  return (places || []).filter(g => g.displayName && g.location).map(g => ({
+    id: g.id, name: g.displayName, lat: g.location.lat(), lng: g.location.lng(), type: g.primaryType || '',
+    rating: g.rating ?? null, count: g.userRatingCount || 0, url: g.googleMapsURI || '',
+  }));
+}
+
+const G_TYPES = {
+  ramen_restaurant:'noodle', japanese_restaurant:'japanese', sushi_restaurant:'japanese', korean_restaurant:'korean',
+  chinese_restaurant:'chinese', thai_restaurant:'sea', vietnamese_restaurant:'sea', indonesian_restaurant:'sea',
+  indian_restaurant:'intl', mexican_restaurant:'intl', middle_eastern_restaurant:'intl', turkish_restaurant:'intl',
+  greek_restaurant:'intl', lebanese_restaurant:'intl', italian_restaurant:'western', pizza_restaurant:'western',
+  french_restaurant:'western', american_restaurant:'western', steak_house:'western', mediterranean_restaurant:'western',
+  spanish_restaurant:'western', hamburger_restaurant:'fastfood', fast_food_restaurant:'fastfood', sandwich_shop:'fastfood',
+  breakfast_restaurant:'breakfast', brunch_restaurant:'breakfast', cafe:'cafe', coffee_shop:'cafe', bakery:'cafe',
+  dessert_shop:'cafe', ice_cream_shop:'cafe', tea_house:'cafe', juice_shop:'cafe', vegetarian_restaurant:'vegetarian',
+  vegan_restaurant:'vegetarian', seafood_restaurant:'seafood', barbecue_restaurant:'bbq',
+};
+const normName = s => (s || '').toLowerCase().replace(/臺/g, '台').replace(/[\s\-_.,·・'’"()（）【】\[\]&＆|｜/]/g, '');
+function sameName(a, b) {
+  if (!a || !b) return false;
+  if (a.includes(b) || b.includes(a)) return Math.min(a.length, b.length) >= 2;
+  const pairs = s => { const out = new Set(); for (let i = 0; i < s.length - 1; i++) out.add(s.slice(i, i + 2)); return out; };
+  const A = pairs(a), B = pairs(b);
+  let n = 0;
+  for (const x of A) if (B.has(x)) n++;
+  return 2 * n / (A.size + B.size || 1) >= .5;
+}
+// 把 Google 的評分配到附近同名的店；清單裡沒有的店就補進來
+function mergeGoogle(all, gs, here, radius) {
+  const used = new Set();
+  for (const g of gs) {
+    const gn = normName(g.name);
+    let best = null, bestD = 120;
+    for (const p of all) {
+      if (used.has(p) || Math.abs(p.lat - g.lat) > .0012) continue;
+      const d = distance(p, g);
+      if (d < bestD && (p.names || [p.name]).some(n => sameName(normName(n), gn))) { best = p; bestD = d; }
+    }
+    if (best) {
+      used.add(best);
+      Object.assign(best, {rating: g.rating, ratingCount: g.count, rateSrc: 'google', gUrl: g.url});
+      continue;
+    }
+    const dist = distance(here, g);
+    if (dist > radius + 50 || CLOSED_RE.test(g.name)) continue;
+    let cat = classify({}, g.name);
+    if (cat !== 'vegetarian' && cat !== 'noodle' && G_TYPES[g.type]) cat = G_TYPES[g.type];
+    const sub = cat === 'noodle' ? noodleKind({}, g.name) || 'other' : null;
+    all.push({id: 'g/' + g.id, name: g.name, names: [g.name], lat: g.lat, lng: g.lng, dist, cat, sub,
+      price: estimatePrice(g.name, cat, ''), priceReal: false, rating: g.rating, ratingCount: g.count, rateSrc: 'google', gUrl: g.url,
+      hours: '', hoursIsOsm: false, open: null, addr: ''});
+  }
+  all.sort((a, b) => a.dist - b.dist);
 }
 
 // ---------- 顯示用的小工具 ----------
@@ -1057,7 +1163,7 @@ function storageSet(k, v) { try { localStorage.setItem(k, v); } catch { /* 無�
 const state = {
   here: null, label: '', district: '', fetchedRadius: 0, all: [], visible: [],
   radius: 500, bMin: 0, bMax: BUDGETS.length - 1, selected: 'all', sub: 'all', shown: PAGE,
-  openOnly: false, source: 'osm', byId: new Map(), noHours: 0,
+  openOnly: false, source: 'osm', byId: new Map(), noHours: 0, sort: 'rating', gStatus: 'off',
 };
 let lastAction = null;
 let msgTimer = null;
@@ -1220,6 +1326,7 @@ function showError(e) {
 async function search(here, label, {keepCat = false} = {}) {
   const radius = state.radius;
   const districtP = reverseArea(here).catch(() => '');
+  const googleP = GOOGLE_KEY ? fetchGoogle(here, radius).catch(e => { console.warn('Google 評分抓不到', e); return null; }) : null;
   let all = null, source = 'osm';
   if (FSQ_PROXY) {
     try { all = fsqToPlaces(await fetchFsq(here, radius), here, radius); source = 'fsq'; }
@@ -1227,8 +1334,11 @@ async function search(here, label, {keepCat = false} = {}) {
   }
   if (!all || !all.length) { all = toPlaces(await fetchPlaces(here, radius), here, radius); source = 'osm'; }
   const district = await districtP;
+  const gs = googleP && await googleP;
+  if (gs) mergeGoogle(all, gs, here, radius);
   Object.assign(state, {
     here, district, fetchedRadius: radius, source, all,
+    gStatus: !googleP ? 'off' : gs ? 'ok' : 'fail',
     byId: new Map(all.map(p => [p.id, p])),
     label: label || district || '你的位置',
   });
@@ -1240,10 +1350,12 @@ async function search(here, label, {keepCat = false} = {}) {
 function renderResults() {
   $('#whereLabel').textContent = state.label;
   $('#radiusLabel').textContent = fmtRadius(state.radius);
-  $('#notice').hidden = storageGet('foodSprites.noticeClosed3') === '1';
+  $('#notice').hidden = storageGet('foodSprites.noticeClosed4') === '1';
   $('#noticeText').innerHTML = state.source === 'fsq'
     ? '店家資料來自 Foursquare，有價位等級的店會顯示<mark>真實價位</mark>，其他仍是預估。發現資料有錯，可以按卡片上的「✏️ 回報錯誤」。'
-    : '店家資料來自 OpenStreetMap，<mark>價位是依店名和料理種類預估的</mark>，營業時間也可能沒更新。按「⭐ Google 評分」可以看真實評價；發現錯誤可以按「✏️ 回報錯誤」幫忙修正。';
+    : '店家資料來自 OpenStreetMap，<mark>價位是依店名和料理種類預估的</mark>，營業時間也可能沒更新。'
+      + (state.gStatus === 'ok' ? '小精靈下面的 ⭐ 分數來自 Google Maps，只有附近最熱門的約 20 間有分數，其他店可以按「⭐ Google 評分」看。' : '按「⭐ Google 評分」可以看真實評價。')
+      + '發現錯誤可以按「✏️ 回報錯誤」幫忙修正。';
   $('#fsqCredit').hidden = state.source !== 'fsq';
 
   const places = state.visible, n = places.length;
@@ -1266,7 +1378,8 @@ function renderResults() {
 
   const cats = renderTiles();
   $('#summary').textContent = `共 ${n} 間・${cats} 種料理・預算 ${budgetText()}`
-    + (state.openOnly ? `・只看營業中` + (state.noHours ? `（另有 ${state.noHours} 間沒有營業時間資料，先不列出）` : '') : '');
+    + (state.openOnly ? `・只看營業中` + (state.noHours ? `（另有 ${state.noHours} 間沒有營業時間資料，先不列出）` : '') : '')
+    + (state.gStatus === 'fail' ? '・Google 評分暫時抓不到' : '');
   const sel = $('#tiles .tile[aria-pressed="true"]');
   $('#tiles').scrollLeft = sel && state.selected !== 'all' ? sel.offsetLeft - 16 : 0;
   renderPanel();
@@ -1299,23 +1412,32 @@ function openPill(p) {
   return '';
 }
 
+const fmtCount = n => n >= 10000 ? `${(n / 10000).toFixed(1).replace(/\.0$/, '')}萬` : String(n);
+const GM_CREDIT = '<div class="gm-credit">⭐ 分數：<span class="gm" translate="no">Google Maps</span></div>';
+// 小精靈＋下面的評分
+function cardSprite(p) {
+  const rate = p.rating == null ? ''
+    : `<div class="rate${p.rateSrc === 'google' ? ' g' : ''}" title="${p.rateSrc === 'google' ? 'Google Maps 評分' : 'Foursquare 評分'}">⭐${p.rating.toFixed(1)}`
+      + (p.ratingCount ? `<small>${fmtCount(p.ratingCount)} 則</small>` : '') + `</div>`;
+  return spriteSVG(CAT[p.cat], {size: 46, locked: isLocked(p.cat)}) + rate;
+}
+
 function cardHTML(p) {
   const c = CAT[p.cat];
   const id = esc(p.id);
   return `<article class="card" style="--c:${c.color}">`
-    + `<div class="card-sprite">${spriteSVG(c, {size: 46, locked: isLocked(p.cat)})}</div>`
+    + `<div class="card-sprite">${cardSprite(p)}</div>`
     + `<div class="card-body">`
     + `<h3 class="card-name">${esc(p.name)}</h3>`
     + `<div class="card-meta"><span class="tag">${c.name}${p.sub && p.sub !== 'other' ? `・${SUB_NAME[p.cat][p.sub]}` : ''}</span><span class="pill">📍 ${fmtDist(p.dist)}</span>`
     + `<span class="pill">${travelText(p.dist)}</span>`
     + `<span class="pill price">${p.priceReal ? `💰 約 $${p.price[0]}–${p.price[1]}` : fmtPrice(p.price)}</span>`
     + openPill(p)
-    + (p.rating != null ? `<span class="pill rate">⭐ ${(p.rating / 2).toFixed(1)}</span>` : '')
     + `</div>`
     + (p.hours ? `<div class="card-hours">🕒 ${esc(p.hoursIsOsm ? fmtHours(p.hours) : p.hours)}</div>` : '')
     + `<div class="card-actions">`
     + `<button class="btn small pink" type="button" data-checkin="${id}">${visitedToday(p.id) ? '✅ 今天打過卡' : '📍 打卡'}</button>`
-    + `<a class="btn small" href="${esc(gSearchUrl(p))}" target="_blank" rel="noopener">⭐ Google 評分</a>`
+    + `<a class="btn small" href="${esc(p.gUrl && p.gUrl.startsWith('https://') ? p.gUrl : gSearchUrl(p))}" target="_blank" rel="noopener">⭐ Google 評分</a>`
     + `<a class="btn small blue" href="${esc(gDirUrl(p))}" target="_blank" rel="noopener">🧭 帶我去</a>`
     + `<a class="report" href="${esc(reportUrl(p))}" target="_blank" rel="noopener">✏️ 回報錯誤</a>`
     + `</div></div></article>`;
@@ -1323,7 +1445,20 @@ function cardHTML(p) {
 
 // 目前選的小精靈的店；有子分類（例如麵食裡的牛肉麵）時再篩一次
 const catItems = () => state.selected === 'all' ? state.visible : state.visible.filter(p => p.cat === state.selected);
-const panelItems = () => SUBS[state.selected] && state.sub !== 'all' ? catItems().filter(p => p.sub === state.sub) : catItems();
+const subItems = () => SUBS[state.selected] && state.sub !== 'all' ? catItems().filter(p => p.sub === state.sub) : catItems();
+// 有評分時預設「評分高→低」：有分數的排前面（同分看評論數），沒分數的照距離排在後面
+const hasRatings = () => state.visible.some(p => p.rating != null);
+const sortMode = () => state.sort === 'rating' && hasRatings() ? 'rating' : 'dist';
+const byRating = (a, b) => (b.rating ?? -1) - (a.rating ?? -1) || (b.ratingCount || 0) - (a.ratingCount || 0) || a.dist - b.dist;
+const panelItems = () => sortMode() === 'rating' ? [...subItems()].sort(byRating) : subItems();
+
+function renderSortBar() {
+  const bar = $('#sortBar');
+  bar.hidden = !hasRatings();
+  if (bar.hidden) return;
+  for (const b of bar.querySelectorAll('[data-sort]')) b.setAttribute('aria-pressed', String(b.dataset.sort === sortMode()));
+  $('#sortCredit').hidden = !state.visible.some(p => p.rateSrc === 'google');
+}
 
 function renderSubChips() {
   const list = SUBS[state.selected], box = $('#subChips');
@@ -1344,6 +1479,7 @@ function renderPanel() {
 
   renderPanelHead(cat, items.length);
   renderSubChips();
+  renderSortBar();
 
   $('#list').innerHTML = items.slice(0, state.shown).map(cardHTML).join('');
   const left = items.length - state.shown;
@@ -1360,7 +1496,7 @@ function renderPanelHead(cat, count) {
   const label = sel === 'all' ? '全部美食' : subName ? `${cat.name}・${subName}` : cat.name;
   $('#panelTitle').innerHTML = `${esc(locked ? '？？？' : cat.who)}・${esc(label)}<span class="count">${count} 間</span>`;
   $('#panelLine').textContent = sel === 'all'
-    ? '由近到遠排好囉！點上面的小精靈可以只看那種料理～'
+    ? `${sortMode() === 'rating' ? '評分高的排前面囉！' : '由近到遠排好囉！'}點上面的小精靈可以只看那種料理～`
     : locked ? `到任何一間${cat.name}打卡，就能認識這隻小精靈！`
     : SUBS[sel] && !subName ? `${cat.line} 下面可以再挑想吃哪一種！` : cat.line;
   $('#shakeHint').textContent = sel === 'all' ? '會從全部店家裡抽一間，手機用力搖也可以' : `會從「${label}」裡抽一間，手機用力搖也可以`;
@@ -1427,7 +1563,7 @@ function recordVisit(p) {
   for (const card of document.querySelectorAll('.card')) {
     const b = card.querySelector('[data-checkin]');
     const q = b && state.byId.get(b.dataset.checkin);
-    if (q && q.cat === key) card.querySelector('.card-sprite').innerHTML = spriteSVG(CAT[key], {size: 46});
+    if (q && q.cat === key) card.querySelector('.card-sprite').innerHTML = cardSprite(q);
   }
 }
 
@@ -1531,7 +1667,8 @@ function reveal(p) {
   rolling = false;
   const c = CAT[p.cat];
   $('#pickTitle').textContent = '就決定是這間！';
-  $('#pickBody').innerHTML = `<div class="burst pop" style="--c:${c.color};margin:0 auto 12px">${spriteSVG(c, {size: 78, anim: true, locked: isLocked(p.cat)})}</div>` + cardHTML(p);
+  $('#pickBody').innerHTML = `<div class="burst pop" style="--c:${c.color};margin:0 auto 12px">${spriteSVG(c, {size: 78, anim: true, locked: isLocked(p.cat)})}</div>` + cardHTML(p)
+    + (p.rateSrc === 'google' ? GM_CREDIT : '');
   $('#pickActions').hidden = false;
   buzz([40, 30, 80]);
 }
@@ -1634,7 +1771,14 @@ $('#dexBack').addEventListener('click', () => {
   else show('home');
 });
 $('#unlockToDex').addEventListener('click', () => { closeModal($('#unlockModal')); $('#pickModal').hidden = true; openDex(); });
-$('#noticeX').addEventListener('click', () => { $('#notice').hidden = true; storageSet('foodSprites.noticeClosed3', '1'); });
+$('#noticeX').addEventListener('click', () => { $('#notice').hidden = true; storageSet('foodSprites.noticeClosed4', '1'); });
+$('#sortBar').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-sort]');
+  if (!b) return;
+  state.sort = b.dataset.sort;
+  state.shown = PAGE;
+  renderPanel();
+});
 $('#againBtn').addEventListener('click', () => lastAction && run(lastAction));
 $('#retryBtn').addEventListener('click', () => {
   if ($('#retryBtn').dataset.reload) location.reload();
