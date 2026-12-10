@@ -263,8 +263,66 @@ a{color:inherit}
 
 .foot{margin-top:28px; text-align:center; font-size:12px; color:var(--muted)}
 
+/* ---------- 營業中、搖一搖、圖鑑、彈窗 ---------- */
+.f-toggle{display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:16px}
+.f-toggle .chip{width:72px}
+.tools{display:flex; flex-direction:column; align-items:center; gap:6px; margin-top:18px}
+.tools-hint{font-size:13px; color:var(--muted)}
+.btn.shake{background:linear-gradient(180deg,#B5F5D2,#3DDC97)}
+.btn.dex{background:var(--violet); color:#fff}
+.pill.open{background:#C9F7D9; color:#14532D}
+.pill.closed{background:#E9E4F0; color:#5B5170}
+.pill.rate{background:#FFE1EC; color:#2B2118}
+.report{font-size:13px; color:var(--muted); align-self:center; margin-left:auto}
+.modal{position:fixed; inset:0; z-index:50; display:grid; place-items:center; padding:16px; background:rgba(20,14,30,.6)}
+.modal[hidden]{display:none}
+.modal-card{
+  position:relative; width:min(420px,100%); max-height:calc(100dvh - 32px); overflow:auto; padding:22px 16px 18px;
+  display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center;
+  background:var(--card); border:3px solid var(--ink); border-radius:24px; box-shadow:6px 6px 0 var(--pink);
+}
+.modal-card h2{font-size:24px; line-height:1.2}
+.modal-card p{margin:0}
+.modal-card .card{text-align:left; width:100%}
+.modal-x{position:absolute; top:8px; right:10px; border:0; background:none; font-size:20px; cursor:pointer; color:var(--text); min-width:44px; min-height:44px}
+.roll-name{font-size:21px; min-height:1.5em; overflow-wrap:anywhere}
+.wobble .sprite{animation:wob .22s ease-in-out infinite}
+@keyframes wob{0%,100%{transform:rotate(-9deg)} 50%{transform:rotate(9deg)}}
+.pop{animation:pop .55s cubic-bezier(.3,1.7,.5,1)}
+@keyframes pop{from{transform:scale(.2)} to{transform:scale(1)}}
+.unlock-tags{display:flex; flex-wrap:wrap; justify-content:center; gap:6px}
+.unlock-tags span{border:2px solid var(--ink); border-radius:999px; padding:0 10px; background:var(--yellow); color:#2B2118; font-size:14px}
+.modal-actions{display:flex; flex-wrap:wrap; justify-content:center; gap:10px}
+.toast{
+  position:fixed; left:50%; bottom:calc(20px + env(safe-area-inset-bottom)); z-index:60; transform:translateX(-50%);
+  max-width:calc(100% - 32px); padding:10px 18px; border-radius:999px; background:#2B2118; color:#FFF4D6; font-size:15px; text-align:center;
+  border:2px solid #FFF4D6; box-shadow:0 6px 18px rgba(0,0,0,.25);
+}
+.toast[hidden]{display:none}
+.dex-top{display:flex; align-items:center; gap:10px}
+.dex-top h2{flex:1; font-size:26px}
+.dex-intro{margin:10px 0 0; font-size:15px; color:var(--muted)}
+.progress{height:18px; margin:14px 0 4px; overflow:hidden; border:3px solid var(--ink); border-radius:999px; background:var(--card)}
+.progress i{display:block; height:100%; background:linear-gradient(90deg,var(--pink),var(--yellow),var(--mint))}
+.progress-text{font-size:14px; color:var(--muted)}
+.dex-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(148px,1fr)); gap:14px; margin-top:16px}
+.dex-card{
+  display:flex; flex-direction:column; align-items:center; gap:3px; padding:12px 8px; text-align:center;
+  background:var(--card); background:color-mix(in srgb, var(--c) 28%, var(--card));
+  border:3px solid var(--ink); border-radius:18px; box-shadow:3px 3px 0 var(--ink);
+}
+.dex-card.locked{background:var(--card); border-style:dashed; box-shadow:none}
+.dex-no{font-size:12px; color:var(--muted)}
+.dex-name{font-size:17px}
+.dex-sub{font-size:13px; color:var(--muted)}
+.variants{display:flex; gap:6px; margin-top:6px}
+.variants span{width:40px; height:46px; display:grid; place-items:center; border:2px solid var(--ink); border-radius:10px; background:var(--card); font-size:15px; color:var(--muted)}
+.variants span.off{border-style:dashed; opacity:.55}
+.dex-rules{margin-top:20px; padding:12px 14px; background:var(--note); color:#2B2118; border:3px dashed var(--ink); border-radius:14px; font-size:14px}
+.dex-rules ul{margin:6px 0 0; padding-left:20px}
+
 @media (prefers-reduced-motion: reduce){
-  .sprite.anim .sp-body,.sprite.anim .sp-stem,.burst::before,.dots i{animation:none}
+  .sprite.anim .sp-body,.sprite.anim .sp-stem,.burst::before,.dots i,.wobble .sprite,.pop{animation:none}
 }
 </style>
 </head>
@@ -291,6 +349,27 @@ a{color:inherit}
       <input id="placeInput" type="search" placeholder="輸入地點，例如：台北車站" enterkeyhint="search" autocomplete="off" aria-label="輸入地點">
       <button class="btn pink" type="submit">搜尋</button>
     </form>
+    <button id="dexBtnHome" class="btn dex" type="button">📖 小精靈圖鑑 <span id="dexCountHome"></span></button>
+  </section>
+
+  <section id="dex" class="screen" hidden>
+    <div class="dex-top">
+      <h2>📖 小精靈圖鑑</h2>
+      <button id="dexBack" class="btn small plain" type="button">← 返回</button>
+    </div>
+    <p class="dex-intro">到店裡按「📍 打卡」，就能讓那種料理的小精靈加入圖鑑。</p>
+    <div class="progress" aria-hidden="true"><i id="dexBar"></i></div>
+    <div class="progress-text" id="dexProgress"></div>
+    <div class="dex-grid" id="dexGrid"></div>
+    <div class="dex-rules">
+      <b>怎麼收集？</b>
+      <ul>
+        <li>人在店家 100 公尺內按「📍 打卡」，同一間店一天算一次。</li>
+        <li>第一次打卡：解鎖那種料理的小精靈。</li>
+        <li>同一種料理打卡 5 次：解鎖 ✨ 閃亮造型。</li>
+        <li>晚上 10 點到凌晨 4 點打卡：解鎖 🌙 夜貓造型。</li>
+      </ul>
+    </div>
   </section>
 
   <section id="loading" class="screen center" hidden>
@@ -312,18 +391,23 @@ a{color:inherit}
     <div class="resbar">
       <div class="where">📍 <span class="place" id="whereLabel"></span> 附近 <span id="radiusLabel"></span></div>
       <button id="againBtn" class="btn small" type="button" aria-label="重新定位搜尋">🔄 重新找</button>
+      <button id="dexBtnRes" class="btn small dex" type="button" aria-label="小精靈圖鑑">📖</button>
       <button id="homeBtn" class="btn small plain" type="button" aria-label="回首頁">🏠</button>
     </div>
 
     <div class="notice" id="notice">
       <span>💡</span>
-      <div>這版沒有 Google 評分篩選（那要綁信用卡），而且<mark>價位是依店名和料理種類預估的</mark>，僅供參考。按「⭐ Google 評分」可以看真實評價和價位。</div>
+      <div id="noticeText"></div>
       <button class="notice-x" id="noticeX" type="button" aria-label="關閉提示">✕</button>
     </div>
 
     <div id="resFilters"></div>
 
     <div id="found">
+      <div class="tools">
+        <button id="shakeBtn" class="btn big shake" type="button">🎲 搖一搖，幫我選！</button>
+        <span class="tools-hint" id="shakeHint">會從目前選的小精靈裡抽一間</span>
+      </div>
       <h2 class="section-title"><span class="hl">選一隻小精靈</span> <span class="sub">👉 左右滑動</span></h2>
       <p class="summary" id="summary"></p>
       <div class="tiles" id="tiles"></div>
@@ -366,26 +450,66 @@ a{color:inherit}
       </div>
       <div class="ticks" id="ticks"></div>
     </div>
+    <div class="f-row f-toggle">
+      <span>🕒 只看營業中</span>
+      <button class="chip" id="openChip" type="button" style="--c:#3DDC97" aria-pressed="false">關</button>
+    </div>
   </div>
 
   <footer class="foot">
-    店家資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者・地點搜尋 Photon<br>
+    店家資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> 貢獻者<span id="dataDate"></span><span id="fsqCredit" hidden>・<a href="https://foursquare.com" target="_blank" rel="noopener">Foursquare</a></span>・地點搜尋 Photon<br>
     料理種類和價位都是自動預估的，偶爾會猜錯 🙏
   </footer>
 </div>
+
+<div class="modal" id="pickModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="pickTitle">
+    <button class="modal-x" type="button" data-close aria-label="關閉">✕</button>
+    <h2 id="pickTitle">小精靈抽籤中…</h2>
+    <div id="pickBody"></div>
+    <div class="modal-actions" id="pickActions" hidden>
+      <button class="btn shake" type="button" id="pickAgain">🎲 再抽一次</button>
+      <button class="btn plain" type="button" data-close>關閉</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="unlockModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="unlockTitle">
+    <div class="burst pop" id="unlockSprite"></div>
+    <h2 id="unlockTitle">新夥伴登場！</h2>
+    <p id="unlockText"></p>
+    <div class="unlock-tags" id="unlockTags"></div>
+    <div class="modal-actions">
+      <button class="btn" type="button" data-close>太棒了！</button>
+      <button class="btn dex" type="button" id="unlockToDex">📖 看圖鑑</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" hidden></div>
 
 <script>
 (() => {
 'use strict';
 
+// 有架 Foursquare 轉送服務（Cloudflare Worker）就把網址貼在這裡，例如 'https://food-sprites.xxx.workers.dev'
+// 留空 = 只用 OpenStreetMap
+const FSQ_PROXY = '';
 const PAGE = 30;
+const STARTERS = ['taiwanese', 'noodle', 'cafe'];
+const CHECKIN_RANGE = 100;   // 公尺
+const SHINY_AT = 5;
 const INK = '#2B2118';
 const DISTS = [500, 1000, 2000, 3000, 5000];
 const DIST_LABELS = ['500m', '1km', '2km', '3km', '5km'];
 const DIST_COLORS = ['#3DDC97', '#4CC9F0', '#FFD23F', '#FF8C42', '#FF5FA2'];
 const BUDGETS = [100, 200, 300, 500, 800, 1000, 1500, 2000, Infinity];
+// 台灣的店家資料已經先切成小檔放在 data/（每檔 0.1 度見方），不用等外面的伺服器
+// 要更新資料：用 tools/build_data.py 重新產生
+const DATA_DIR = 'data/';
+// 台灣以外才即時查詢
 const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
@@ -539,6 +663,7 @@ function eyesSVG(type) {
     case 'wink': return dot(38) + arc(62);
     case 'sleepy': return shut(38) + shut(62);
     case 'shades': return `<path d="M26 63H74" stroke="${INK}" stroke-width="3"/><rect x="27" y="60" width="20" height="12" rx="5.5" fill="${INK}"/><rect x="53" y="60" width="20" height="12" rx="5.5" fill="${INK}"/><path d="M31 63.5h6M57 63.5h6" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".75"/>`;
+    case 'none': return '';
     case 'sad': return dot(38) + dot(62) + `<path d="M31 58.5L42.5 54.5M69 58.5L57.5 54.5" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>`;
     default: return dot(38) + dot(62);
   }
@@ -550,6 +675,7 @@ function mouthSVG(type) {
     case 'tongue': return `<path d="M44.5 75Q50 80.5 55.5 75" fill="none" stroke="${INK}" stroke-width="2.8" stroke-linecap="round"/><path d="M49 77.6Q51.5 82.5 54 77" fill="#FF8FA3" stroke="${INK}" stroke-width="2"/>`;
     case 'cat': return `<path d="M43.5 75Q46.75 78.5 50 75Q53.25 78.5 56.5 75" fill="none" stroke="${INK}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>`;
     case 'o': return `<ellipse cx="50" cy="77" rx="3.2" ry="3.8" fill="#7A2E2E" stroke="${INK}" stroke-width="2.4"/>`;
+    case 'none': return '';
     default: return `<path d="M44.5 75Q50 80.5 55.5 75" fill="none" stroke="${INK}" stroke-width="2.8" stroke-linecap="round"/>`;
   }
 }
@@ -577,8 +703,22 @@ function accSVG(type) {
   }
 }
 
-function spriteSVG(cat, {size = 64, anim = false, mood = ''} = {}) {
-  const c = cat.color, light = mix(c, '#ffffff', .5), dark = mix(c, '#000000', .22);
+const star = (x, y, r) => {
+  const pts = [];
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 - Math.PI / 2, rr = i % 2 ? r * .38 : r; pts.push((x + Math.cos(a) * rr).toFixed(1) + ' ' + (y + Math.sin(a) * rr).toFixed(1)); }
+  return `<path d="M${pts.join('L')}Z" fill="#FFE14D" stroke="${INK}" stroke-width="1.8" stroke-linejoin="round"/>`;
+};
+function variantSVG(v) {
+  if (v === 'shiny') return star(10, 44, 9) + star(90, 40, 7) + star(84, 100, 6);
+  if (v === 'night') return `<path d="M14 30A12 12 0 1 0 30 46A9.5 9.5 0 1 1 14 30Z" fill="#FFE27A" stroke="${INK}" stroke-width="2.4" stroke-linejoin="round"/>`
+    + `<text x="80" y="52" font-size="14" fill="${INK}" font-family="sans-serif">z</text><text x="88" y="40" font-size="11" fill="${INK}" font-family="sans-serif">z</text>`;
+  return '';
+}
+const LOCKED_LOOK = {color:'#6B6385', emoji:'❔', eyes:'none', mouth:'none', acc:null};
+
+function spriteSVG(cat, {size = 64, anim = false, mood = '', locked = false, variant = ''} = {}) {
+  if (locked) cat = {...cat, ...LOCKED_LOOK};
+  const c = variant === 'shiny' ? mix(cat.color, '#FFD23F', .35) : variant === 'night' ? mix(cat.color, '#3A2E7A', .3) : cat.color, light = mix(c, '#ffffff', .5), dark = mix(c, '#000000', .22);
   const sad = mood === 'sad';
   const delay = anim ? ` style="--d:${(-Math.random() * 2.4).toFixed(2)}s"` : '';
   const extraLeaf = cat.acc === 'leaf2'
@@ -602,7 +742,7 @@ function spriteSVG(cat, {size = 64, anim = false, mood = ''} = {}) {
     + `<ellipse cx="33" cy="51" rx="7" ry="3.8" transform="rotate(-32 33 51)" fill="#fff" opacity=".6"/>`
     + `<ellipse cx="28.5" cy="75" rx="6" ry="3.6" fill="#FF7A9A" opacity=".5"/>`
     + `<ellipse cx="71.5" cy="75" rx="6" ry="3.6" fill="#FF7A9A" opacity=".5"/>`
-    + eyesSVG(sad ? 'sad' : cat.eyes) + mouthSVG(sad ? 'o' : cat.mouth) + accSVG(cat.acc) + sweat
+    + eyesSVG(sad ? 'sad' : cat.eyes) + mouthSVG(sad ? 'o' : cat.mouth) + accSVG(cat.acc) + sweat + variantSVG(variant)
     + `</g></svg>`;
 }
 
@@ -614,23 +754,29 @@ async function fetchWithTimeout(url, opts = {}, ms = 25000) {
   finally { clearTimeout(timer); }
 }
 
-function getPosition() {
+function getPosition(fresh = false) {
   return new Promise((resolve, reject) => {
     if (!('geolocation' in navigator)) return reject({code: 'unsupported'});
     navigator.geolocation.getCurrentPosition(
       p => resolve({lat: p.coords.latitude, lng: p.coords.longitude}),
       e => reject({code: e.code}),
-      {enableHighAccuracy: true, timeout: 15000, maximumAge: 60000}
+      {enableHighAccuracy: true, timeout: 15000, maximumAge: fresh ? 0 : 60000}
     );
   });
 }
 
 async function geocode(q) {
-  // 偏向台灣的結果
-  const url = 'https://photon.komoot.io/api/?' + new URLSearchParams({q, limit: '1', lat: '23.7', lon: '121', lang: 'default'});
-  const res = await fetchWithTimeout(url, {}, 15000);
-  if (!res.ok) throw new Error('geocode ' + res.status);
-  const f = (await res.json()).features?.[0];
+  // 偏向台灣的結果。Photon 分不清「台／臺」（台南車站會變成台北車站），所以兩種寫法都查，優先挑名字真的相符的
+  const ask = async text => {
+    const url = 'https://photon.komoot.io/api/?' + new URLSearchParams({q: text, limit: '8', lat: '23.7', lon: '121', lang: 'default'});
+    const res = await fetchWithTimeout(url, {}, 15000);
+    if (!res.ok) throw new Error('geocode ' + res.status);
+    return (await res.json()).features || [];
+  };
+  const norm = s => (s || '').replace(/臺/g, '台').replace(/火車站/g, '車站').replace(/\s+/g, '').toLowerCase();
+  const texts = [...new Set([q, q.replace(/台/g, '臺'), q.replace(/臺/g, '台')])];
+  const found = (await Promise.all(texts.map(ask))).flat(), want = norm(q);
+  const f = found.find(x => norm(x.properties.name) === want) || found.find(x => norm(x.properties.name).includes(want)) || found[0];
   if (!f) return null;
   const [lng, lat] = f.geometry.coordinates;
   return {lat, lng, label: f.properties.name || q};
@@ -643,7 +789,40 @@ async function reverseArea({lat, lng}) {
   return p.district || p.locality || p.city || '';
 }
 
-async function fetchPlaces({lat, lng}, radius) {
+let dataIndexP = null;
+async function getJSON(url, ms) {
+  const res = await fetchWithTimeout(url, {}, ms);
+  if (!res.ok) throw new Error(url + ' ' + res.status);
+  return res.json();
+}
+function dataIndex() {
+  if (!dataIndexP) {
+    dataIndexP = getJSON(DATA_DIR + 'index.json', 15000).then(d => ({date: d.date, tiles: new Set(d.tiles)}));
+    dataIndexP.catch(() => { dataIndexP = null; });   // 失敗了下次再試
+  }
+  return dataIndexP;
+}
+// 讀附近幾格的店家；這一帶不在資料範圍內就回傳 null
+async function fetchLocal({lat, lng}, radius) {
+  const {date, tiles} = await dataIndex();
+  const dLat = (radius + 100) / 111000, dLng = dLat / Math.cos(lat * Math.PI / 180);
+  const need = [];
+  for (let y = Math.floor((lat - dLat) * 10); y <= Math.floor((lat + dLat) * 10); y++)
+    for (let x = Math.floor((lng - dLng) * 10); x <= Math.floor((lng + dLng) * 10); x++)
+      if (tiles.has(`${y}_${x}`)) need.push(`${y}_${x}`);
+  if (!need.length) return null;
+  return (await Promise.all(need.map(k => getJSON(`${DATA_DIR}${k}.json?v=${date}`, 30000)))).flat();
+}
+
+async function fetchPlaces(here, radius) {
+  try {
+    const local = await fetchLocal(here, radius);
+    if (local) return local;
+  } catch (e) { console.warn('讀不到內建店家資料，改用即時查詢', e); }
+  return fetchOverpass(here, radius);
+}
+
+async function fetchOverpass({lat, lng}, radius) {
   const q = `[out:json][timeout:90];nwr["amenity"~"^(restaurant|fast_food|cafe|food_court|ice_cream)$"](around:${radius},${lat},${lng});out center tags qt;`;
   let lastErr;
   for (const url of OVERPASS) {
@@ -654,10 +833,120 @@ async function fetchPlaces({lat, lng}, radius) {
         body: 'data=' + encodeURIComponent(q),
       }, radius >= 2000 ? 90000 : 45000);
       if (!res.ok) throw new Error('overpass ' + res.status);
-      return (await res.json()).elements || [];
+      const data = await res.json();
+      if (!data.elements?.length && data.remark) throw new Error('overpass ' + data.remark);   // 回 200 但其實是逾時
+      return data.elements || [];
     } catch (e) { lastErr = e; }
   }
   throw lastErr;
+}
+
+// ---------- Foursquare（透過自己的 Cloudflare Worker，金鑰不會出現在網頁裡） ----------
+async function fetchFsq({lat, lng}, radius) {
+  const url = FSQ_PROXY.replace(/\/$/, '') + '/search?' + new URLSearchParams({ll: `${lat.toFixed(6)},${lng.toFixed(6)}`, radius: String(radius)});
+  const res = await fetchWithTimeout(url, {}, 20000);
+  if (!res.ok) throw new Error('fsq ' + res.status);
+  const data = await res.json();
+  if (!Array.isArray(data.places)) throw new Error('fsq format');
+  return data.places;
+}
+
+const FSQ_RULES = [
+  ['vegetarian', /vegetarian|vegan/i],
+  ['fastfood',   /fast ?food|burger|fried chicken|hot ?dog/i],
+  ['korean',     /korean/i],
+  ['hotpot',     /hot ?pot|shabu|sukiyaki/i],
+  ['japanese',   /japanese|sushi|ramen|udon|soba|izakaya|donburi|tonkatsu|yakitori|tempura|curry/i],
+  ['bbq',        /bbq|barbecue|yakiniku|grill/i],
+  ['seafood',    /seafood|fish|oyster/i],
+  ['sea',        /thai|vietnam|malay|indonesian|singapore|filipino|burmese|southeast asian/i],
+  ['intl',       /indian|mexican|middle eastern|turkish|greek|latin|african|brazil|peruvian|nepal|kebab|falafel/i],
+  ['western',    /italian|pizza|french|american|steak|european|spanish|german|bistro|diner|western|mediterranean/i],
+  ['breakfast',  /breakfast|brunch/i],
+  ['cafe',       /caf[eé]|coffee|tea|dessert|bakery|ice cream|bubble|juice|donut|pastry|frozen yogurt|cake/i],
+  ['noodle',     /noodle/i],
+  ['chinese',    /chinese|cantonese|dim sum|dumpling|sichuan|szechuan|hunan|shanghai|hong kong|peking/i],
+  ['taiwanese',  /taiwanese|snack place|street food|bento|food court/i],
+];
+const PRICE_TIER = {1: [80, 250], 2: [250, 600], 3: [600, 1200], 4: [1200, 3000]};
+
+function fsqToPlaces(list, here, radius) {
+  const out = [];
+  for (const f of list) {
+    if (!f.name || !Number.isFinite(f.lat) || !Number.isFinite(f.lng) || CLOSED_RE.test(f.name)) continue;
+    const dist = distance(here, {lat: f.lat, lng: f.lng});
+    if (dist > radius + 50) continue;
+    const catText = (f.categories || []).join(' ');
+    let cat = null;
+    for (const [key, re] of FSQ_RULES) if (re.test(catText)) { cat = key; break; }
+    if (!cat) cat = classify({}, f.name);
+    const brand = BRAND_PRICE.find(([re]) => re.test(f.name));
+    const price = brand ? [brand[1], brand[2]] : PRICE_TIER[f.price] || estimatePrice(f.name, cat, '');
+    out.push({
+      id: 'fsq/' + f.id, name: f.name, lat: f.lat, lng: f.lng, dist, cat, price,
+      priceReal: !!PRICE_TIER[f.price] && !brand, rating: Number.isFinite(f.rating) ? f.rating : null,
+      hours: f.hours || '', hoursIsOsm: false, open: typeof f.openNow === 'boolean' ? f.openNow : null, addr: f.address || '',
+    });
+  }
+  return out.sort((a, b) => a.dist - b.dist);
+}
+
+// ---------- 營業時間（OpenStreetMap 的 opening_hours 格式） ----------
+// 看得懂常見寫法；看不懂就回傳 null（不確定），不亂猜
+const DAY_IDX = {Mo:0, Tu:1, We:2, Th:3, Fr:4, Sa:5, Su:6};
+function parseDays(spec) {
+  const days = new Set();
+  for (const part of spec.split(',')) {
+    const p = part.trim();
+    if (p === 'PH' || p === 'SH') continue;
+    const m = p.match(/^(Mo|Tu|We|Th|Fr|Sa|Su)(?:-(Mo|Tu|We|Th|Fr|Sa|Su))?$/);
+    if (!m) return null;
+    const a = DAY_IDX[m[1]], b = m[2] ? DAY_IDX[m[2]] : a;
+    for (let i = a; ; i = (i + 1) % 7) { days.add(i); if (i === b) break; }
+  }
+  return days;
+}
+function parseHours(h) {
+  h = (h || '').trim();
+  if (!h) return null;
+  if (/^24\/7$/.test(h)) return Array.from({length: 7}, () => [[0, 1440]]);
+  const week = Array.from({length: 7}, () => null);
+  for (let rule of h.split(/\s*;\s*|\s*\|\|\s*/)) {
+    rule = rule.trim();
+    if (!rule) continue;
+    const m = rule.match(/^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?|PH|SH)(?:\s*,\s*(?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?|PH|SH))*)?\s*:?\s*(.*)$/);
+    if (!m) return null;
+    const daySpec = m[1], rest = m[2].trim();
+    let days;
+    if (daySpec) {
+      days = parseDays(daySpec);
+      if (!days) return null;
+      if (!days.size) continue;              // 只寫國定假日的規則先略過
+    } else days = new Set([0, 1, 2, 3, 4, 5, 6]);
+    let spans = [];
+    if (/^(off|closed)$/i.test(rest)) spans = [];
+    else {
+      const left = rest.replace(/(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\+?/g, (_, a, b, c, d) => {
+        spans.push([+a * 60 + +b, +c * 60 + +d]);
+        return '';
+      });
+      if (!spans.length || /[^\s,]/.test(left)) return null;
+    }
+    for (const d of days) week[d] = spans;
+  }
+  return week.some(Boolean) ? week.map(x => x || []) : null;
+}
+function isOpenNow(h, now = new Date()) {
+  const week = parseHours(h);
+  if (!week) return null;
+  const d = (now.getDay() + 6) % 7, y = (d + 6) % 7, t = now.getHours() * 60 + now.getMinutes();
+  for (const [s, e] of week[d]) {
+    if (e > s ? t >= s && t < e : t >= s) return true;
+  }
+  for (const [s, e] of week[y]) {
+    if (e <= s && t < e) return true;       // 昨天開到半夜的
+  }
+  return false;
 }
 
 function distance(a, b) {
@@ -684,7 +973,9 @@ function toPlaces(elements, here, radius) {
     if (dist > radius + 50) continue;
     const text = [name, t['name:zh'], t['name:en'], t.brand, t['brand:en']].filter(Boolean).join(' ');
     const cat = classify(t, text);
-    list.push({name, lat, lng, dist, cat, price: estimatePrice(text, cat, t.amenity), hours: t.opening_hours || '', addr: buildAddr(t)});
+    const hours = t.opening_hours || '';
+    list.push({id: `${el.type}/${el.id}`, name, lat, lng, dist, cat, price: estimatePrice(text, cat, t.amenity),
+      priceReal: false, rating: null, hours, hoursIsOsm: true, open: isOpenNow(hours), addr: buildAddr(t)});
   }
   list.sort((a, b) => a.dist - b.dist);
   // 同名又離很近的視為同一間（用名字分組，店家上萬間時也夠快）
@@ -724,6 +1015,7 @@ function storageSet(k, v) { try { localStorage.setItem(k, v); } catch { /* 無�
 const state = {
   here: null, label: '', district: '', fetchedRadius: 0, all: [], visible: [],
   radius: 500, bMin: 0, bMax: BUDGETS.length - 1, selected: 'all', shown: PAGE,
+  openOnly: false, source: 'osm', byId: new Map(), noHours: 0,
 };
 let lastAction = null;
 let msgTimer = null;
@@ -733,12 +1025,13 @@ function loadFilters() {
   try {
     const f = JSON.parse(storageGet('foodSprites.filters') || '{}');
     if (DISTS.includes(f.radius)) state.radius = f.radius;
+    if (typeof f.openOnly === 'boolean') state.openOnly = f.openOnly;
     if (Number.isInteger(f.bMin) && Number.isInteger(f.bMax) && f.bMin >= 0 && f.bMin <= f.bMax && f.bMax < BUDGETS.length) {
       state.bMin = f.bMin; state.bMax = f.bMax;
     }
   } catch { /* 存的格式不對就用預設值 */ }
 }
-const saveFilters = () => storageSet('foodSprites.filters', JSON.stringify({radius: state.radius, bMin: state.bMin, bMax: state.bMax}));
+const saveFilters = () => storageSet('foodSprites.filters', JSON.stringify({radius: state.radius, bMin: state.bMin, bMax: state.bMax, openOnly: state.openOnly}));
 
 function budgetBounds() {
   return [state.bMin === 0 ? 0 : BUDGETS[state.bMin], BUDGETS[state.bMax]];
@@ -772,13 +1065,17 @@ function syncFilterUI() {
   $('#dimL').style.width = `calc(11px + (100% - 22px) * ${state.bMin / last})`;
   $('#dimR').style.width = `calc(11px + (100% - 22px) * ${1 - state.bMax / last})`;
   $('#budgetText').textContent = budgetText();
+  $('#openChip').setAttribute('aria-pressed', String(state.openOnly));
+  $('#openChip').textContent = state.openOnly ? '開' : '關';
 }
 
 const onResults = () => !$('#results').hidden;
 
 function applyFilters() {
   const [lo, hi] = budgetBounds();
-  state.visible = state.all.filter(p => p.dist <= state.radius && p.price[0] <= hi && p.price[1] >= lo);
+  const base = state.all.filter(p => p.dist <= state.radius && p.price[0] <= hi && p.price[1] >= lo);
+  state.noHours = state.openOnly ? base.filter(p => p.open === null).length : 0;
+  state.visible = state.openOnly ? base.filter(p => p.open === true) : base;
   state.shown = PAGE;
   if (state.selected !== 'all' && !state.visible.some(p => p.cat === state.selected)) state.selected = 'all';
   renderResults();
@@ -802,14 +1099,15 @@ function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
   if (id === 'home') $('#homeFilters').append(filtersEl);
   if (id === 'results') $('#resFilters').append(filtersEl);
+  if (id === 'home') updateDexCount();
   window.scrollTo(0, 0);
 }
 
 const LOADING_MSGS = ['小精靈出發探險中…', '正在聞聞哪裡最香…', '幫你把餐廳分門別類…', '順便估一下價位…', '快好了，再等一下下…'];
 function startLoading(first) {
-  const picks = [...CATS].sort(() => Math.random() - .5).slice(0, 3);
+  const picks = CATS.filter(c => !isLocked(c.key)).sort(() => Math.random() - .5).slice(0, 3);
   $('#loadingSprites').innerHTML = picks.map(c => spriteSVG(c, {size: 64, anim: true})).join('');
-  if (!first && state.radius >= 3000) first = `範圍 ${fmtRadius(state.radius)}，店家很多，小精靈要跑久一點（約 10–30 秒）…`;
+  if (!first && state.radius >= 3000) first = `範圍 ${fmtRadius(state.radius)}，店家很多，小精靈要跑久一點…`;
   let i = 0;
   $('#loadingMsg').textContent = first || LOADING_MSGS[0];
   clearInterval(msgTimer);
@@ -825,8 +1123,13 @@ async function run(action, firstMsg) {
   finally { clearInterval(msgTimer); }
 }
 
+// LINE、IG、FB 裡面直接打開的網頁常常不能定位
+const IN_APP = /\bLine\/|Instagram|FBAN|FBAV|Messenger/i.test(navigator.userAgent);
+
 function errorHTML(e) {
   const code = e && e.code;
+  if (IN_APP && [1, 2, 3, 'unsupported'].includes(code))
+    return '在 LINE、IG 裡面打開常常不能定位 🙈<br>請從選單選「用瀏覽器開啟」<br>（Safari 或 Chrome），或改用輸入地點。';
   if (code === 1) return window.isSecureContext
     ? '定位權限被拒絕了 🙈<br>請到瀏覽器設定允許這個網頁使用「位置」，<br>或改用輸入地點。'
     : '這個網頁要用 https:// 開啟才能定位喔。<br>可以先改用輸入地點。';
@@ -846,14 +1149,18 @@ function showError(e) {
 
 async function search(here, label, {keepCat = false} = {}) {
   const radius = state.radius;
-  const [elements, district] = await Promise.all([
-    fetchPlaces(here, radius),
-    reverseArea(here).catch(() => ''),
-  ]);
+  const districtP = reverseArea(here).catch(() => '');
+  let all = null, source = 'osm';
+  if (FSQ_PROXY) {
+    try { all = fsqToPlaces(await fetchFsq(here, radius), here, radius); source = 'fsq'; }
+    catch (e) { console.warn('Foursquare 失敗，改用 OpenStreetMap', e); }
+  }
+  if (!all || !all.length) { all = toPlaces(await fetchPlaces(here, radius), here, radius); source = 'osm'; }
+  const district = await districtP;
   Object.assign(state, {
-    here, district, fetchedRadius: radius,
+    here, district, fetchedRadius: radius, source, all,
+    byId: new Map(all.map(p => [p.id, p])),
     label: label || district || '你的位置',
-    all: toPlaces(elements, here, radius),
   });
   if (!keepCat) state.selected = 'all';
   show('results');
@@ -863,7 +1170,11 @@ async function search(here, label, {keepCat = false} = {}) {
 function renderResults() {
   $('#whereLabel').textContent = state.label;
   $('#radiusLabel').textContent = fmtRadius(state.radius);
-  $('#notice').hidden = storageGet('foodSprites.noticeClosed2') === '1';
+  $('#notice').hidden = storageGet('foodSprites.noticeClosed3') === '1';
+  $('#noticeText').innerHTML = state.source === 'fsq'
+    ? '店家資料來自 Foursquare，有價位等級的店會顯示<mark>真實價位</mark>，其他仍是預估。發現資料有錯，可以按卡片上的「✏️ 回報錯誤」。'
+    : '店家資料來自 OpenStreetMap，<mark>價位是依店名和料理種類預估的</mark>，營業時間也可能沒更新。按「⭐ Google 評分」可以看真實評價；發現錯誤可以按「✏️ 回報錯誤」幫忙修正。';
+  $('#fsqCredit').hidden = state.source !== 'fsq';
 
   const places = state.visible, n = places.length;
   $('#found').hidden = n === 0;
@@ -874,42 +1185,69 @@ function renderResults() {
     $('#emptySprite').innerHTML = spriteSVG(GUIDE, {size: 96, mood: 'sad'});
     $('#emptyMsg').innerHTML = nothingNearby
       ? `${fmtRadius(state.radius)}內沒找到餐廳耶…`
-      : `預算「${budgetText()}」的店，這附近沒找到…<br>調整一下上面的預算試試看！`;
+      : state.openOnly
+        ? `這附近符合條件、現在有開的店沒找到…<br>可以關掉「只看營業中」或調整預算。`
+        : `預算「${budgetText()}」的店，這附近沒找到…<br>調整一下上面的預算試試看！`;
     $('#widenBtn').hidden = !nothingNearby || !next;
     if (next) $('#widenBtn').textContent = `🔍 擴大到 ${fmtRadius(next)} 找找`;
     $('#resetBudgetBtn').hidden = nothingNearby;
     return;
   }
 
-  const counts = {};
-  for (const p of places) counts[p.cat] = (counts[p.cat] || 0) + 1;
-  const cats = CATS.filter(c => counts[c.key])
-    .sort((a, b) => (a.key === 'other') - (b.key === 'other') || counts[b.key] - counts[a.key]);
-  $('#summary').textContent = `共 ${n} 間・${cats.length} 種料理・預算 ${budgetText()}`;
-  $('#tiles').innerHTML = [GUIDE, ...cats].map(c => tileHTML(c, c === GUIDE ? n : counts[c.key])).join('');
+  const cats = renderTiles();
+  $('#summary').textContent = `共 ${n} 間・${cats} 種料理・預算 ${budgetText()}`
+    + (state.openOnly ? `・只看營業中` + (state.noHours ? `（另有 ${state.noHours} 間沒有營業時間資料，先不列出）` : '') : '');
   const sel = $('#tiles .tile[aria-pressed="true"]');
   $('#tiles').scrollLeft = sel && state.selected !== 'all' ? sel.offsetLeft - 16 : 0;
   renderPanel();
 }
 
+function renderTiles() {
+  const places = state.visible, counts = {};
+  for (const p of places) counts[p.cat] = (counts[p.cat] || 0) + 1;
+  const cats = CATS.filter(c => counts[c.key])
+    .sort((a, b) => (a.key === 'other') - (b.key === 'other') || counts[b.key] - counts[a.key]);
+  const keep = $('#tiles').scrollLeft;
+  $('#tiles').innerHTML = [GUIDE, ...cats].map(c => tileHTML(c, c === GUIDE ? places.length : counts[c.key])).join('');
+  $('#tiles').scrollLeft = keep;
+  return cats.length;
+}
+
 function tileHTML(c, count) {
   return `<button class="tile" type="button" data-key="${c.key}" aria-pressed="${state.selected === c.key}" style="--c:${c.color}">`
-    + `<span class="tile-count">${count}</span>${spriteSVG(c, {size: 56, anim: true})}`
-    + `<span class="tile-name">${c.name}</span><span class="tile-who">${c.who}</span></button>`;
+    + `<span class="tile-count">${count}</span>${spriteSVG(c, {size: 56, anim: true, locked: isLocked(c.key)})}`
+    + `<span class="tile-name">${c.name}</span><span class="tile-who">${isLocked(c.key) ? '？？？' : c.who}</span></button>`;
+}
+
+const reportUrl = p => p.id.startsWith('fsq/')
+  ? `https://foursquare.com/v/${encodeURIComponent(p.id.slice(4))}`
+  : `https://www.openstreetmap.org/note/new#map=19/${p.lat.toFixed(5)}/${p.lng.toFixed(5)}`;
+
+function openPill(p) {
+  if (p.open === true) return '<span class="pill open">🟢 營業中</span>';
+  if (p.open === false) return '<span class="pill closed">🌙 休息中</span>';
+  return '';
 }
 
 function cardHTML(p) {
   const c = CAT[p.cat];
+  const id = esc(p.id);
   return `<article class="card" style="--c:${c.color}">`
-    + `<div class="card-sprite">${spriteSVG(c, {size: 46})}</div>`
+    + `<div class="card-sprite">${spriteSVG(c, {size: 46, locked: isLocked(p.cat)})}</div>`
     + `<div class="card-body">`
     + `<h3 class="card-name">${esc(p.name)}</h3>`
     + `<div class="card-meta"><span class="tag">${c.name}</span><span class="pill">📍 ${fmtDist(p.dist)}</span>`
-    + `<span class="pill">${travelText(p.dist)}</span><span class="pill price">${fmtPrice(p.price)}</span></div>`
-    + (p.hours ? `<div class="card-hours">🕒 ${esc(fmtHours(p.hours))}</div>` : '')
+    + `<span class="pill">${travelText(p.dist)}</span>`
+    + `<span class="pill price">${p.priceReal ? `💰 約 $${p.price[0]}–${p.price[1]}` : fmtPrice(p.price)}</span>`
+    + openPill(p)
+    + (p.rating != null ? `<span class="pill rate">⭐ ${(p.rating / 2).toFixed(1)}</span>` : '')
+    + `</div>`
+    + (p.hours ? `<div class="card-hours">🕒 ${esc(p.hoursIsOsm ? fmtHours(p.hours) : p.hours)}</div>` : '')
     + `<div class="card-actions">`
+    + `<button class="btn small pink" type="button" data-checkin="${id}">${visitedToday(p.id) ? '✅ 今天打過卡' : '📍 打卡'}</button>`
     + `<a class="btn small" href="${esc(gSearchUrl(p))}" target="_blank" rel="noopener">⭐ Google 評分</a>`
     + `<a class="btn small blue" href="${esc(gDirUrl(p))}" target="_blank" rel="noopener">🧭 帶我去</a>`
+    + `<a class="report" href="${esc(reportUrl(p))}" target="_blank" rel="noopener">✏️ 回報錯誤</a>`
     + `</div></div></article>`;
 }
 
@@ -918,18 +1256,220 @@ function renderPanel() {
   const cat = sel === 'all' ? GUIDE : CAT[sel];
   const items = sel === 'all' ? state.visible : state.visible.filter(p => p.cat === sel);
 
-  $('#panel').style.setProperty('--c', cat.color);
-  $('#panelSprite').innerHTML = spriteSVG(cat, {size: 78, anim: true});
-  $('#panelTitle').innerHTML = `${esc(cat.who)}・${esc(sel === 'all' ? '全部美食' : cat.name)}<span class="count">${items.length} 間</span>`;
-  $('#panelLine').textContent = sel === 'all'
-    ? '由近到遠排好囉！點上面的小精靈可以只看那種料理～'
-    : cat.line;
+  renderPanelHead(cat, items.length);
 
   $('#list').innerHTML = items.slice(0, state.shown).map(cardHTML).join('');
   const left = items.length - state.shown;
   const more = $('#moreBtn');
   more.hidden = left <= 0;
   if (left > 0) more.textContent = `再看 ${Math.min(PAGE, left)} 間（還有 ${left} 間）`;
+}
+
+function renderPanelHead(cat, count) {
+  const sel = state.selected, locked = sel !== 'all' && isLocked(sel);
+  $('#panel').style.setProperty('--c', cat.color);
+  $('#panelSprite').innerHTML = spriteSVG(cat, {size: 78, anim: true, locked});
+  $('#panelTitle').innerHTML = `${esc(locked ? '？？？' : cat.who)}・${esc(sel === 'all' ? '全部美食' : cat.name)}<span class="count">${count} 間</span>`;
+  $('#panelLine').textContent = sel === 'all'
+    ? '由近到遠排好囉！點上面的小精靈可以只看那種料理～'
+    : locked ? `到任何一間${cat.name}打卡，就能認識這隻小精靈！` : cat.line;
+  $('#shakeHint').textContent = sel === 'all' ? '會從全部店家裡抽一間，手機用力搖也可以' : `會從「${cat.name}」裡抽一間，手機用力搖也可以`;
+}
+
+// ---------- 小精靈圖鑑 ----------
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+let dex = {cats: {}, visits: {}};
+try {
+  const d = JSON.parse(storageGet('foodSprites.dex') || '{}');
+  if (d && typeof d.cats === 'object' && typeof d.visits === 'object') dex = {cats: d.cats || {}, visits: d.visits || {}};
+} catch { /* 壞掉就重來 */ }
+const saveDex = () => storageSet('foodSprites.dex', JSON.stringify(dex));
+const isLocked = key => key !== 'all' && !STARTERS.includes(key) && !(dex.cats[key]?.n > 0);
+const visitedToday = id => dex.visits[id] === todayStr();
+const unlockedCount = () => CATS.filter(c => !isLocked(c.key)).length;
+function updateDexCount() { $('#dexCountHome').textContent = `${unlockedCount()}/${CATS.length}`; }
+
+function renderDex() {
+  const n = unlockedCount();
+  $('#dexBar').style.width = `${n / CATS.length * 100}%`;
+  const shiny = CATS.filter(c => dex.cats[c.key]?.shiny).length, night = CATS.filter(c => dex.cats[c.key]?.night).length;
+  $('#dexProgress').textContent = `已收集 ${n}/${CATS.length} 隻・✨ 閃亮 ${shiny}・🌙 夜貓 ${night}`;
+  $('#dexGrid').innerHTML = CATS.map((c, i) => {
+    const locked = isLocked(c.key), e = dex.cats[c.key] || {};
+    const no = `No.${String(i + 1).padStart(2, '0')}`;
+    const v = (on, variant, label) => on
+      ? `<span title="${label}">${spriteSVG(c, {size: 30, variant})}</span>`
+      : `<span class="off" title="${label}（未解鎖）">${variant === 'shiny' ? '✨' : '🌙'}</span>`;
+    return `<div class="dex-card${locked ? ' locked' : ''}" style="--c:${c.color}">`
+      + `<span class="dex-no">${no}</span>${spriteSVG(c, {size: 64, anim: !locked, locked})}`
+      + `<span class="dex-name">${locked ? '？？？' : esc(c.who)}</span>`
+      + `<span class="dex-sub">${esc(c.name)}${locked ? '' : `・打卡 ${e.n || 0} 次`}</span>`
+      + (locked ? '' : `<div class="variants">${v(e.shiny, 'shiny', '閃亮造型')}${v(e.night, 'night', '夜貓造型')}</div>`)
+      + `</div>`;
+  }).join('');
+}
+let dexFrom = 'home';
+function openDex() {
+  dexFrom = onResults() ? 'results' : 'home';
+  renderDex();
+  show('dex');
+}
+
+function recordVisit(p) {
+  const key = p.cat, wasLocked = isLocked(key);
+  const e = dex.cats[key] || (dex.cats[key] = {n: 0});
+  e.n++;
+  dex.visits[p.id] = todayStr();
+  const h = new Date().getHours(), got = [];
+  if (wasLocked) got.push('base');
+  if ((h >= 22 || h < 4) && !e.night) { e.night = 1; got.push('night'); }
+  if (e.n >= SHINY_AT && !e.shiny) { e.shiny = 1; got.push('shiny'); }
+  saveDex();
+  const c = CAT[key];
+  if (got.length) showUnlock(c, got);
+  else toast(e.shiny ? `打卡成功！${c.who} 已經陪你吃了 ${e.n} 次 💛` : `打卡成功！再 ${SHINY_AT - e.n} 次 ${c.who} 就會變閃亮 ✨`);
+  if (onResults()) {
+    renderTiles();
+    const sel = state.selected;
+    renderPanelHead(sel === 'all' ? GUIDE : CAT[sel], (sel === 'all' ? state.visible : state.visible.filter(x => x.cat === sel)).length);
+  }
+  for (const b of document.querySelectorAll(`[data-checkin="${CSS.escape(p.id)}"]`)) b.textContent = '✅ 今天打過卡';
+  for (const card of document.querySelectorAll('.card')) {
+    const b = card.querySelector('[data-checkin]');
+    const q = b && state.byId.get(b.dataset.checkin);
+    if (q && q.cat === key) card.querySelector('.card-sprite').innerHTML = spriteSVG(CAT[key], {size: 46});
+  }
+}
+
+async function checkIn(btn) {
+  const p = state.byId.get(btn.dataset.checkin);
+  if (!p) return;
+  if (visitedToday(p.id)) { toast('今天已經在這間打過卡囉，明天再來！'); return; }
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = '📡 定位中…';
+  try {
+    const pos = await getPosition(true);
+    const d = distance(pos, p);
+    if (d > CHECKIN_RANGE) toast(`你離這間店還有 ${fmtDist(d)}，到店裡再打卡吧！`);
+    else recordVisit(p);
+  } catch (e) {
+    toast(e && e.code === 1 ? '要允許使用「位置」才能打卡喔' : '抓不到位置，等一下再試試');
+  } finally {
+    btn.disabled = false;
+    if (btn.textContent === '📡 定位中…') btn.textContent = visitedToday(p.id) ? '✅ 今天打過卡' : old;
+  }
+}
+
+function showUnlock(c, got) {
+  const variant = got.includes('shiny') ? 'shiny' : got.includes('night') ? 'night' : '';
+  const box = $('#unlockSprite');
+  box.style.setProperty('--c', c.color);
+  box.innerHTML = spriteSVG(c, {size: 84, anim: true, variant});
+  box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+  $('#unlockTitle').textContent = got.includes('base') ? '新夥伴登場！' : '新造型解鎖！';
+  $('#unlockText').textContent = got.includes('base')
+    ? `${c.who}（${c.name}）加入了你的圖鑑！`
+    : `${c.who} 換上了新造型！`;
+  $('#unlockTags').innerHTML = got.map(g => `<span>${g === 'base' ? '📖 圖鑑 +1' : g === 'shiny' ? '✨ 閃亮造型' : '🌙 夜貓造型'}</span>`).join('');
+  buzz([60, 40, 120]);
+  openModal('#unlockModal');
+}
+
+// ---------- 彈窗與提示 ----------
+let toastTimer = null, lastFocus = null;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2800);
+}
+function buzz(p) { try { navigator.vibrate && navigator.vibrate(p); } catch { /* 不支援就算了 */ } }
+function openModal(sel) {
+  lastFocus = document.activeElement;
+  $(sel).hidden = false;
+  const f = $(sel).querySelector('[data-close], button');
+  if (f) f.focus();
+}
+function closeModal(m) {
+  m.hidden = true;
+  if (m.id === 'pickModal') rolling = false;
+  if (lastFocus && document.contains(lastFocus)) lastFocus.focus();
+}
+for (const m of document.querySelectorAll('.modal')) {
+  m.addEventListener('click', ev => {
+    if (ev.target === m || ev.target.closest('[data-close]')) closeModal(m);
+  });
+}
+document.addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape') return;
+  for (const m of document.querySelectorAll('.modal')) if (!m.hidden) closeModal(m);
+});
+
+// ---------- 搖一搖抽餐廳 ----------
+let rolling = false;
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const currentPool = () => state.selected === 'all' ? state.visible : state.visible.filter(p => p.cat === state.selected);
+
+function rollFace(p) {
+  const c = CAT[p.cat];
+  return `<div class="wobble" style="display:flex;justify-content:center">${spriteSVG(c, {size: 84, locked: isLocked(p.cat)})}</div>`
+    + `<div class="roll-name">${esc(p.name)}</div>`;
+}
+function pickRandom() {
+  if (rolling) return;
+  const pool = currentPool();
+  if (!pool.length) { toast('目前沒有店可以抽，調整一下篩選吧！'); return; }
+  const final = pool[Math.random() * pool.length | 0];
+  rolling = true;
+  $('#pickTitle').textContent = '小精靈抽籤中…';
+  $('#pickActions').hidden = true;
+  if ($('#pickModal').hidden) openModal('#pickModal');
+  buzz(60);
+  const spins = reduceMotion() || pool.length === 1 ? 1 : 16;
+  let i = 0;
+  const tick = () => {
+    if (!rolling) return;
+    i++;
+    const p = i < spins ? pool[Math.random() * pool.length | 0] : final;
+    $('#pickBody').innerHTML = rollFace(p);
+    if (i < spins) setTimeout(tick, 55 + i * i * 1.6);
+    else reveal(final);
+  };
+  tick();
+}
+function reveal(p) {
+  rolling = false;
+  const c = CAT[p.cat];
+  $('#pickTitle').textContent = '就決定是這間！';
+  $('#pickBody').innerHTML = `<div class="burst pop" style="--c:${c.color};margin:0 auto 12px">${spriteSVG(c, {size: 78, anim: true, locked: isLocked(p.cat)})}</div>` + cardHTML(p);
+  $('#pickActions').hidden = false;
+  buzz([40, 30, 80]);
+}
+
+// 偵測用力搖：短時間內出現 3 次大晃動才算，避免走路就誤觸
+let motionOn = false, peaks = [];
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity;
+  if (!a || a.x == null) return;
+  const m = Math.hypot(a.x, a.y, a.z);
+  if (Math.abs(m - 9.81) < 13) return;
+  const now = Date.now();
+  peaks = peaks.filter(t => now - t < 800);
+  peaks.push(now);
+  if (peaks.length >= 3 && onResults() && $('#unlockModal').hidden && !rolling) {
+    peaks = [];
+    pickRandom();
+  }
+}
+async function enableMotion(fromClick) {
+  if (motionOn || typeof DeviceMotionEvent === 'undefined') return;
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    if (!fromClick) return;                 // iPhone 要按按鈕才可以詢問
+    try { if (await DeviceMotionEvent.requestPermission() !== 'granted') return; }
+    catch { return; }
+  }
+  window.addEventListener('devicemotion', onMotion);
+  motionOn = true;
 }
 
 // ---------- 事件 ----------
@@ -978,7 +1518,25 @@ $('#tiles').addEventListener('click', ev => {
 });
 
 $('#moreBtn').addEventListener('click', () => { state.shown += PAGE; renderPanel(); });
-$('#noticeX').addEventListener('click', () => { $('#notice').hidden = true; storageSet('foodSprites.noticeClosed2', '1'); });
+$('#openChip').addEventListener('click', () => {
+  state.openOnly = !state.openOnly;
+  syncFilterUI(); saveFilters();
+  if (onResults() && state.here) applyFilters();
+});
+$('#shakeBtn').addEventListener('click', () => { enableMotion(true); pickRandom(); });
+$('#pickAgain').addEventListener('click', pickRandom);
+document.addEventListener('click', ev => {
+  const b = ev.target.closest('[data-checkin]');
+  if (b) checkIn(b);
+});
+$('#dexBtnHome').addEventListener('click', openDex);
+$('#dexBtnRes').addEventListener('click', openDex);
+$('#dexBack').addEventListener('click', () => {
+  if (dexFrom === 'results' && state.here) { show('results'); renderResults(); }
+  else show('home');
+});
+$('#unlockToDex').addEventListener('click', () => { closeModal($('#unlockModal')); $('#pickModal').hidden = true; openDex(); });
+$('#noticeX').addEventListener('click', () => { $('#notice').hidden = true; storageSet('foodSprites.noticeClosed3', '1'); });
 $('#againBtn').addEventListener('click', () => lastAction && run(lastAction));
 $('#retryBtn').addEventListener('click', () => lastAction && run(lastAction));
 const goHome = () => { show('home'); $('#placeInput').focus(); };
@@ -999,8 +1557,17 @@ loadFilters();
 buildFilters();
 syncFilterUI();
 show('home');
-$('#heroSprites').innerHTML = ['noodle', 'japanese', null, 'cafe', 'hotpot']
-  .map(k => k ? spriteSVG(CAT[k], {size: 54, anim: true}) : spriteSVG(GUIDE, {size: 84, anim: true})).join('');
+// 首頁只放已經認識的夥伴（一開始是三隻新手小精靈），其他要去吃才會出現
+{
+  const met = CATS.filter(c => !isLocked(c.key)).map(c => c.key);
+  const extra = met.filter(k => !STARTERS.includes(k)).slice(-2);
+  const left = [STARTERS[0], ...extra.slice(0, 1)], right = [STARTERS[1], STARTERS[2], ...extra.slice(1)];
+  $('#heroSprites').innerHTML = [...left, null, ...right]
+    .map(k => k ? spriteSVG(CAT[k], {size: 54, anim: true}) : spriteSVG(GUIDE, {size: 84, anim: true})).join('');
+}
+updateDexCount();
+enableMotion(false);
+dataIndex().then(d => { $('#dataDate').textContent = `（台灣資料更新到 ${d.date}）`; }).catch(() => {});
 document.querySelector('link[rel="icon"]').href = 'data:image/svg+xml,' + encodeURIComponent(
   spriteSVG(GUIDE, {size: 64}).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '));
 
