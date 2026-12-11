@@ -550,7 +550,12 @@ const FSQ_PROXY = '';
 const GOOGLE_KEY = '';
 // 同學評分存在 Firebase（免費方案）。到 Firebase 主控台「專案設定 → 一般 → 你的應用程式」複製 firebaseConfig 貼在這裡
 // 這些值本來就會公開在網頁上，安全靠 Firestore 規則（firestore.rules）；留 null = 不顯示同學評分
-const FIREBASE = null;
+const FIREBASE = {
+  apiKey: 'AIzaSyDB8TVK96dq-1UymblUTVLeRlK5SPo8rLM',
+  authDomain: 'food-sprites-6c3562.firebaseapp.com',
+  projectId: 'food-sprites-6c3562',
+  appId: '1:1028078930184:web:ef1df600e045b8557304bd',
+};
 const FB_SDK = 'https://www.gstatic.com/firebasejs/13.5.0/';
 const PAGE = 30;
 const STARTERS = ['taiwanese', 'noodle', 'cafe'];
